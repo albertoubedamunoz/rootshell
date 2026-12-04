@@ -186,7 +186,7 @@ struct SSHKeyRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            KeyTypeBadge(label: key.keyType.shortName, tint: key.keyType.badgeTint)
+            KeyTypeBadge(label: key.badgeLabel, tint: key.keyType.badgeTint)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -223,11 +223,6 @@ struct SSHKeyRow: View {
 
                 // Fingerprint with middle truncation to show both ends
                 Text("SHA256:\(key.fingerprint)").font(.caption.monospaced()).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
-
-                if key.usesExperimentalHybridName {
-                    Label("Experimental format. Regenerate for OpenSSH 10.6 and later.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption2).foregroundStyle(.orange)
-                }
 
                 // Created date
                 Text(key.createdDate, format: .dateTime.month(.abbreviated).day().year()).font(.caption2).foregroundStyle(.tertiary)
