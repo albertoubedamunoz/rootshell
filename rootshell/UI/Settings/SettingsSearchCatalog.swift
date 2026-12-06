@@ -18,6 +18,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case appearanceMode
     case palette
     case backgroundEffect
+    case tabCloseEffects
     case backgroundEffectSidebar
     case backgroundEffectKeyboard
     case backgroundEffectWindow
@@ -153,6 +154,9 @@ extension SettingsSearchDestination {
         case .palette:
             Meta(section: .appearance, title: String(localized: "Colors"), systemImage: "swatchpalette",
                  keywords: ["palette", "harmonious", "256", "generate", "colors"])
+        case .tabCloseEffects:
+            Meta(section: .appearance, title: String(localized: "Tab Close Effects"), systemImage: "sparkles.rectangle.stack",
+                 keywords: ["close", "animation", "black hole", "shatter", "glass"])
         case .backgroundEffect:
             Meta(section: .appearance, title: String(localized: "Background Effect"), systemImage: "sparkles",
                  keywords: ["effects", "wallpaper", "visuals", "aurora", "gradient", "theme gradient", "backdrop", "solar graph", "fireflies", "butterflies",
@@ -983,7 +987,10 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["background", "battery", "keepalive", "tcp", "ssh", "tssh", "mosh", "connections"],
                 available: isTouch),
             row("typing-prediction", String(localized: "Typing Prediction"), in: .sshTransport, icon: "text.cursor",
-                keywords: ["latency", "lag", "echo", "local echo", "predict", "slow", "typing", "ssh", "tssh"]),
+                keywords: ["latency", "lag", "echo", "local echo", "predict", "slow", "typing", "ssh", "tssh",
+                           "herdr", "herdr-core", "tmux", "control mode"]),
+            row("typing-prediction-cutoff", String(localized: "Typing Prediction Latency Cutoff"), in: .sshTransport, icon: "stopwatch",
+                keywords: ["latency", "lag", "echo", "predict", "threshold", "cutoff", "milliseconds", "round trip"]),
             row("connection-health", String(localized: "Connection Health Monitoring"), in: .sshTransport, icon: "heart.text.square",
                 keywords: ["probe", "interval", "health", "keepalive", "ssh"]),
             row("probe-interval", String(localized: "Probe Interval"), in: .sshTransport, icon: "timer",
@@ -1220,6 +1227,8 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         PaletteSettingsView()
     case .appearanceMode:
         AppearanceModeSettingsView()
+    case .tabCloseEffects:
+        TabCloseEffectSettingsView()
     case .backgroundEffect:
         EffectSettingsView()
     case .backgroundEffectSidebar:
