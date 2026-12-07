@@ -153,6 +153,9 @@ final class RexController {
     @ObservationIgnored var views: [String: RexSessionView] = [:]
     @ObservationIgnored var viewFetches: Set<String> = []
     @ObservationIgnored var viewRefetchWanted: Set<String> = []
+    /// Sessions whose new window is still being moved beside its source;
+    /// their views wait so the window never shows at the session's end.
+    @ObservationIgnored var placingWindowSessions: Set<String> = []
     @ObservationIgnored var tabs: [String: TabModel] = [:]
     @ObservationIgnored var paneViews: [String: Ghostty.TerminalView] = [:]
     @ObservationIgnored var paneSessions: [String: RexPaneSession] = [:]
@@ -271,6 +274,12 @@ final class RexController {
             controller.wantedSessionLabel = sessionLabel
         }
         controllers[gateway.uuid] = controller
+        // Groups the carrying shell with the server's tabs, not by its host.
+        // After registering, so the group's title finds the server's name.
+        if let tabID = gateway.containingTabID, let tab = tabsModel.tab(withID: tabID) {
+            tab.rexGatewayUUID = gateway.uuid
+            tabsModel.markGroupingInputsChanged(for: tabID)
+        }
         controller.installLifecycleObservers()
         controller.connect()
         gateway.updateRexGatewayOverlay()
@@ -298,6 +307,13 @@ final class RexController {
         for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) }
         lifecycleObservers.removeAll()
         Self.controllers.removeValue(forKey: gatewayUUID)
+        // The carrying shell outlives the connection: it regroups by host,
+        // or with another Rex connection a split of it still carries.
+        if let tabsModel, let tabID = gatewayTabID, let gateway = tabsModel.tab(withID: tabID),
+           !gateway.isRexGateway, gateway.rexGatewayUUID == gatewayUUID {
+            gateway.rexGatewayUUID = Self.controllers.values.first { $0.gatewayTabID == tabID }?.gatewayUUID
+            tabsModel.markGroupingInputsChanged(for: tabID)
+        }
         gatewayTerminal?.updateRexGatewayOverlay()
         NotificationCenter.default.post(name: .rexControllerDidEnd, object: gatewayUUID)
     }
@@ -622,10 +638,9 @@ final class RexController {
             }
             for tab in tabs.values where tab.rexSessionId == sessionID { tab.rexSessionLabel = label }
         case .blockOwnerChanged(let blockID, let owner, _, _):
+            // Bookkeeping only: the pane's grid follows the block's stream,
+            // which this event is not ordered with.
             blockOwners[blockID] = owner
-            // The block follows this client's size now, so the pane goes
-            // back to its own.
-            if owner == clientID { paneViews[blockID]?.herdrTargetGrid = nil }
         case .blockEvent(let blockEvent):
             handle(blockEvent)
         case .blockClosed(let blockID):
@@ -650,7 +665,7 @@ final class RexController {
     /// change that arrives meanwhile asks for one more.
     func fetchView(_ sessionID: String) {
         guard let channel, attachedSessionIDs.contains(sessionID) else { return }
-        guard viewFetches.insert(sessionID).inserted else {
+        guard !placingWindowSessions.contains(sessionID), viewFetches.insert(sessionID).inserted else {
             viewRefetchWanted.insert(sessionID)
             return
         }

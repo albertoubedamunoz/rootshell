@@ -755,11 +755,14 @@ extension Ghostty.TerminalView {
         host.view.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(host.view)
+        // Center in the visible pane, above the band drawn under a glass toolbar.
+        let centerY = host.view.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -bottomUnderlap / 2)
         NSLayoutConstraint.activate([
             host.view.centerXAnchor.constraint(equalTo: centerXAnchor),
-            host.view.centerYAnchor.constraint(equalTo: centerYAnchor),
+            centerY,
         ])
         self.dimensionOverlayHost = host
+        self.dimensionOverlayCenterY = centerY
 
         // Animate in (alpha only — scale transforms cause position artifacts)
         host.view.alpha = 0
@@ -802,6 +805,7 @@ extension Ghostty.TerminalView {
         }, completion: { [weak self] _ in
             host.view.removeFromSuperview()
             self?.dimensionOverlayHost = nil
+            self?.dimensionOverlayCenterY = nil
         })
     }
 
@@ -1955,6 +1959,14 @@ extension Ghostty.TerminalView {
             guard herdrCoreUploadTarget != nil else { return gatewayConfig }
             return gatewayConfig ?? SSHConfig(host: controller.coreName ?? "herdr-core", username: "", authMethod: .none)
         }
+        // A Rex block runs on the host of the terminal whose connection
+        // carries the server. Reached any other way, there is no upload route.
+        if let binding = rexPaneBinding {
+            guard let gateway = RexController.controller(forGateway: binding.gatewayUUID)?.gatewayTerminal else {
+                return nil
+            }
+            return Self.attachmentUploadSSHConfig(forGateway: gateway)
+        }
         return nil
     }
 
@@ -1991,6 +2003,12 @@ extension Ghostty.TerminalView {
             guard !binding.address.contains("/"),
                   let gateway = HerdrCoreController.controller(forGateway: binding.gatewayUUID)?.gateway else { return false }
             effectiveTerminal = gateway
+        } else if let binding = rexPaneBinding {
+            // The pane's own config is `.local()`; only a server on this
+            // machine's socket can read a path here.
+            guard let controller = RexController.controller(forGateway: binding.gatewayUUID),
+                  case .localSocket = controller.endpoint else { return false }
+            return true
         } else {
             effectiveTerminal = self
         }
