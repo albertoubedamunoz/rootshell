@@ -142,7 +142,7 @@ extension RexController {
             zoomed = .leaf(view: view)
         }
         let minimized = window.floatingLayers.filter(\.isMinimized).map {
-            SplitTree<SplitPaneView>.Minimized(id: $0.layerId, title: title(of: $0))
+            SplitTree<SplitPaneView>.Minimized(id: $0.layerId, title: title(of: $0), mark: mark(of: $0))
         }
         let tree = SplitTree<SplitPaneView>(root: root, zoomed: zoomed, floating: floating, minimized: minimized)
         let structureChanged = tab.splitTree.structuralIdentity != tree.structuralIdentity
@@ -311,6 +311,8 @@ extension RexController {
         paneViews.removeValue(forKey: blockID)
         blockOwners.removeValue(forKey: blockID)
         blockDirectories.removeValue(forKey: blockID)
+        programStatusReads.removeValue(forKey: blockID)
+        programStatusOwners.removeValue(forKey: blockID)
         tickets.removeValue(forKey: blockID)
         view.isLogicallyFocused = false
         view.shouldBecomeFirstResponderWhenReady = false

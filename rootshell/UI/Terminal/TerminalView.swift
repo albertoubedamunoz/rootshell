@@ -1158,6 +1158,10 @@ extension Ghostty {
             set { surfaceController.responseFd = newValue }
         }
 
+        var responseReceiptTracker: TerminalResponseReceiptTracker? {
+            surfaceController.responseReceiptTracker
+        }
+
         /// This gateway's owner-surface key (`Int(bitPattern:)`), used to key the
         /// tmux debug byte counters so simultaneous gateways don't share counts.
         /// 0 = none.
@@ -1587,6 +1591,8 @@ extension Ghostty {
         var typingPredictionAckGeneration: UInt64 = 0
         /// The latency cutoff this surface was last given, in milliseconds.
         var typingPredictionCutoff: Int?
+        /// The underline choice this surface was last given.
+        var typingPredictionUnderline: Bool?
 
         /// Long-press spacebar trackpad state. iOS reports drag offsets via
         /// `updateFloatingCursor(at:)`; we bucket them into whole-cell steps and
@@ -5544,6 +5550,20 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         if hadProgramStatus, programStatusRecords.records.isEmpty { syncProgramStatus() }
     }
 
+    /// A program that reported OSC 7501 status is gone without clearing it
+    /// (agy reports idle as it exits): the same rule as a new prompt, for
+    /// panes whose shell sends no OSC 133.
+    func dropProgramStatusLeftBehind(_ why: String) {
+        let before = programStatusRecords.records.count
+        programStatusRecords.dropUnfinished()
+        guard programStatusRecords.records.count != before else { return }
+        if ProgramStatusDebugLogger.shared.isEnabled {
+            ProgramStatusDebugLogger.shared.event(
+                "RECORDS", "pane=\(uuid) \(why), dropped unfinished -> \(programStatusRecords.logDescription)")
+        }
+        syncProgramStatus()
+    }
+
     func handlePwdChange(_ reported: String) {
         // Decode OSC 7/file URLs at the point where all pwd sources converge.
         let pwd = WorkingDirectoryURI.path(reported)
@@ -6049,6 +6069,9 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
             applyShellProgramReport(report)
             return
         }
+        // A Rex pane follows its server's records, which also see reports
+        // sent before this client attached and the server's own removals.
+        if isRexPane { return }
         // A clear with no id removes every record, the shell's included.
         if report.state == .clear, report.id.isEmpty {
             clearShellProgramReports()
@@ -6063,7 +6086,7 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
 
     /// Pushes the pane's most urgent OSC 7501 record to the progress
     /// indicator and the agent inbox.
-    private func syncProgramStatus() {
+    func syncProgramStatus() {
         let summary = programStatusRecords.summary
         if ProgramStatusDebugLogger.shared.isEnabled {
             ProgramStatusDebugLogger.shared.event(
@@ -6440,11 +6463,10 @@ extension Ghostty.TerminalView {
             view.noteTypingPredictionKey(mayCarryInput: mayCarryInput)
             event.withCValue { ghostty_surface_key(surface, $0) }
             // A Rex pane's keys go to its server, except what the surface's
-            // own bindings took: a press a binding consumed, and the
-            // release that pairs with it. The surface says which after the
-            // fact, so a binding that declined or passes its key on still
-            // reaches the program. No surface is read for it: a binding
-            // that closes the pane counts, whenever the surface goes.
+            // own bindings took or input-suppression checks (read-only mode,
+            // VT Keyboard Action Mode, exited child) blocked. No surface is
+            // read for it: a binding that closes the pane counts, whenever
+            // the surface goes.
             if view.isRexPane, !ghostty_last_key_taken_by_binding() {
                 view.sendRexKey(
                     hidUsage: keyCode.rawValue, action: action, mods: mods, consumedMods: consumedMods,

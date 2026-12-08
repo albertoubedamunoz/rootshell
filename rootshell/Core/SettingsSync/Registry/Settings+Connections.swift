@@ -84,9 +84,14 @@ nonisolated extension Settings {
             title: String(localized: "Typing Prediction", comment: "Setting title"))
         /// Echo round trip, in milliseconds, above which predictions are shown.
         static let typingPredictionCutoff = SettingKey(
-            "sshTypingPredictionCutoffMs", default: 60, group: .connections,
+            "sshTypingPredictionCutoffMs", default: 1, group: .connections,
             configKey: "ssh-typing-prediction-cutoff-ms", range: 1...200,
             title: String(localized: "Typing Prediction Latency Cutoff", comment: "Setting title"))
+        /// Underline predictions on very slow connections and stalled echoes.
+        static let typingPredictionUnderline = SettingKey(
+            "sshTypingPredictionUnderline", default: false, group: .connections,
+            configKey: "ssh-typing-prediction-underline",
+            title: String(localized: "Underline Typing Predictions", comment: "Setting title"))
         static let publicKeyAuthProbe = SettingKey(
             "sshPublicKeyAuthProbeEnabled", default: false, group: .connections, configKey: "ssh-public-key-auth-probe-enabled",
             title: String(localized: "OpenSSH Public Key Compatibility", comment: "Setting title"))
@@ -158,7 +163,7 @@ nonisolated extension Settings {
 
         static let all: [AnySettingDefinition] = [
             hideNonPQKexWarning.erased, forceIPv4.erased, healthMonitoring.erased, healthProbeInterval.erased,
-            typingPrediction.erased, typingPredictionCutoff.erased,
+            typingPrediction.erased, typingPredictionCutoff.erased, typingPredictionUnderline.erased,
             publicKeyAuthProbe.erased, backgroundKeepalive.erased, autoReconnectEnabled.erased,
             autoReconnectMaxAttempts.erased, profilesSortOrder.erased, passwordDefaultAuthRequirement.erased,
             passwordDefaultStorageLevel.erased, backgroundTunnelEnabledProfiles.erased,

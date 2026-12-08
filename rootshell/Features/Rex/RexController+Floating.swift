@@ -40,12 +40,22 @@ extension RexController {
         }
     }
 
-    /// A layer's name: its pane's title, else its block's label.
+    /// A layer's name: its pane's, as a tab would show it, else its block's label.
     func title(of layer: RexLayer) -> String {
         let pane = layer.blocks.lazy.compactMap { self.paneViews[$0.blockId] }.first
-        return pane.map { $0.title == "ghostty" ? "" : $0.title }.flatMap { $0.isEmpty ? nil : $0 }
+        return pane.flatMap { displayTitle(of: $0) }
             ?? layer.blocks.lazy.compactMap { $0.label }.first { !$0.isEmpty }
             ?? String(localized: "Floating Pane", comment: "Rex: title of a floating pane with no title")
+    }
+
+    /// A layer's logo, as its pane's tab would show it.
+    func mark(of layer: RexLayer) -> BrandMark? {
+        guard let pane = layer.blocks.lazy.compactMap({ self.paneViews[$0.blockId] }).first else { return nil }
+        let store = SettingsStore.shared
+        return AgentBrandMark.logoMark(
+            agentID: pane.presentation.detectedAgentRow?.agentID, presentation: pane.presentation,
+            agentMarks: store.value(Settings.CodingAgents.attentionBadges),
+            programIcons: store.value(Settings.Tabs.programIcons))
     }
 
     /// The floating layer `view`'s block is in; nil when it is in the layout.
@@ -57,6 +67,13 @@ extension RexController {
             }
         }
         return nil
+    }
+
+    /// Whether `view` may float. The layout must keep another pane: the
+    /// server has no way to put one back into an emptied layout.
+    func canFloat(_ view: Ghostty.TerminalView) -> Bool {
+        guard floatingLayer(of: view) == nil, let tab = tab(of: view) else { return false }
+        return (window(of: tab)?.tiledLayer?.blocks.count ?? 0) > 1
     }
 
     func frontFloatingLayer(of tab: TabModel) -> String? {
@@ -104,6 +121,11 @@ extension RexController {
             throw RexActionFailure.refused("rootshell is not connected")
         }
         guard floatingLayer(of: view) != nil else {
+            guard canFloat(view) else {
+                throw RexActionFailure.refused(String(
+                    localized: "The last pane in the layout can't float",
+                    comment: "Rex: floating the only pane left in a tab's layout"))
+            }
             try await outcome(of: channel.send("session.float_block", RexFloatBlock(
                 sessionId: binding.sessionID, blockId: binding.blockID, bounds: [0.15, 0.12, 0.7, 0.7])))
             return
@@ -162,6 +184,36 @@ extension RexController {
         guard let sessionID = tab.rexSessionId else { throw RexActionFailure.refused("rootshell shows no such tab") }
         for layer in floatingLayers(of: tab) where layer.isMinimized {
             try await setLayerState(layer.id, sessionID: sessionID, minimized: false)
+        }
+    }
+
+    func requestToggleMinimized(in tab: TabModel, from view: Ghostty.TerminalView?) {
+        reportFailure { try await $0.toggleMinimized(in: tab, from: view) }
+    }
+
+    /// Minimizes the floating pane `view` is in; from the layout, shows the
+    /// top minimized pane again, else minimizes the front one.
+    func toggleMinimized(in tab: TabModel, from view: Ghostty.TerminalView?) async throws {
+        guard let sessionID = tab.rexSessionId else { throw RexActionFailure.refused("rootshell shows no such tab") }
+        if let own = view.flatMap({ floatingLayer(of: $0) }) {
+            try await setLayerState(own, sessionID: sessionID, minimized: true)
+        } else if let hidden = floatingLayers(of: tab).last(where: \.isMinimized) {
+            try await setLayerState(hidden.id, sessionID: sessionID, minimized: false)
+        } else if let front = frontFloatingLayer(of: tab) {
+            try await setLayerState(front, sessionID: sessionID, minimized: true)
+        }
+    }
+
+    func requestToggleAllMinimized(in tab: TabModel) {
+        reportFailure { try await $0.toggleAllMinimized(in: tab) }
+    }
+
+    /// Minimizes every shown floating pane, or shows them all when none is.
+    func toggleAllMinimized(in tab: TabModel) async throws {
+        if floatingLayers(of: tab).contains(where: { !$0.isMinimized }) {
+            try await minimizeAllFloating(in: tab)
+        } else {
+            try await showAllFloating(in: tab)
         }
     }
 
