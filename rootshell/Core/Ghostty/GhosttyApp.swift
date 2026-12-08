@@ -487,6 +487,7 @@ extension Ghostty {
             registerCommandFunction("whatismyip6") { argc, argv in whatismyip6_main(argc, argv) }
             registerCommandFunction("bssid") { argc, argv in bssid_main(argc, argv) }
             registerCommandFunction("imgtext") { argc, argv in imgtext_main(argc, argv) }
+            registerCommandFunction("rex") { argc, argv in rex_main(argc, argv) }
 
             // Setup joe text editor (debug builds only - GPL licensed, excluded from distribution)
             #if DEBUG
@@ -885,21 +886,24 @@ extension Ghostty {
             let raw = !view.usesHerdrFallbackScrolling && view.rexPaneBinding == nil
             let address = Int(bitPattern: surface)
             nonisolated(unsafe) let surface = surface
-            return { [weak view] in
+            // Built here so the API queue never loads `view` strongly: its
+            // last release there would free the view off main.
+            let apply: @MainActor @Sendable () -> Void = { [weak view] in
+                guard let view, view.herdrThemeDeliveryID == deliveryID,
+                      view.surface.map({ Int(bitPattern: $0) }) == address else { return }
+                view.herdrHostTheme = theme
+                view.herdrEndpointPane?.refreshAppearance()
+                HerdrController.controller(for: view)?.synchronizeEndpointTheme()
+                HerdrCoreController.controller(for: view)?.displayDidChange(for: view)
+                RexController.controller(for: view)?.paneThemeDidChange(view)
+            }
+            return {
                 // Fallback's renderer must not manufacture replies to the
                 // child: the server owns that terminal and its notifications.
                 if raw {
                     ghostty_surface_set_color_scheme(surface, theme.isLight ? GHOSTTY_COLOR_SCHEME_LIGHT : GHOSTTY_COLOR_SCHEME_DARK)
                 }
-                Task { @MainActor [weak view] in
-                    guard let view, view.herdrThemeDeliveryID == deliveryID,
-                          view.surface.map({ Int(bitPattern: $0) }) == address else { return }
-                    view.herdrHostTheme = theme
-                    view.herdrEndpointPane?.refreshAppearance()
-                    HerdrController.controller(for: view)?.synchronizeEndpointTheme()
-                    HerdrCoreController.controller(for: view)?.displayDidChange(for: view)
-                    RexController.controller(for: view)?.paneThemeDidChange(view)
-                }
+                Task { @MainActor in apply() }
             }
         }
 
@@ -2263,7 +2267,7 @@ extension Ghostty {
         /// owner. Preview surfaces (`TmuxPreviewView`) render untrusted captured
         /// output, so clipboard and tmux callbacks must never act for them.
         nonisolated static func terminalView(fromSurfaceUserdata userdata: UnsafeMutableRawPointer) -> TerminalView? {
-            Unmanaged<AnyObject>.fromOpaque(userdata).takeUnretainedValue() as? TerminalView
+            SurfaceCallbackContext.owner(fromUserdata: userdata) as? TerminalView
         }
 
         // MARK: - Runtime Callbacks
@@ -2443,7 +2447,9 @@ extension Ghostty {
             let item: [String: String]
             let text: String?
             let isSelection: Bool
-            let terminalView: TerminalView?
+            /// Weak: a later write displaces this one off-main, and a strong
+            /// hold could be a closed view's last reference.
+            weak var terminalView: TerminalView?
         }
 
         /// Tmux reconciles that arrived while backgrounded, coalesced per gateway
@@ -2494,7 +2500,7 @@ extension Ghostty {
             for entry in reconciles {
                 let delivery = entry.element
                 TmuxReconcileSerializer.shared.enqueue {
-                    delivery.owner.applyTmuxReconcile(delivery.ops)
+                    delivery.owner?.applyTmuxReconcile(delivery.ops)
                     ghostty_tmux_reconcile_free(delivery.payload)
                 }
             }
@@ -2674,12 +2680,9 @@ extension Ghostty {
                     // Route to the viewer-owner surface's TerminalView, which
                     // owns the per-connection TmuxController. The payload's
                     // refcounts keep the viewer pane boxes alive across this hop,
-                    // so applying on the next main-actor turn is safe.
-                    // Take a STRONG ref to the owner here, while the surface
-                    // (and its userdata owner) is still alive, and carry it
-                    // across the hop. The payload refcounts protect the viewer
-                    // panes but NOT this Swift owner; closing the tab/surface
-                    // before the task runs would otherwise use freed memory.
+                    // so applying on the next main-actor turn is safe. The
+                    // owner is held weakly; a tab closed before the apply
+                    // runs just skips it.
                     if let userdata = ghostty_surface_userdata(surface),
                        let owner = Self.terminalView(fromSurfaceUserdata: userdata) {
                         let delivery = TmuxReconcileDelivery(owner: owner, ops: ops, payload: payload)
@@ -2696,7 +2699,7 @@ extension Ghostty {
                         // resurrect a closed pane / stale layout. See
                         // id=tmux-reconcile-serialize.
                         TmuxReconcileSerializer.shared.enqueue {
-                            delivery.owner.applyTmuxReconcile(delivery.ops)
+                            delivery.owner?.applyTmuxReconcile(delivery.ops)
                             // Release the payload (and its viewer-pane holds) only
                             // now that apply has consumed the raw pointers.
                             ghostty_tmux_reconcile_free(delivery.payload)
@@ -3184,8 +3187,15 @@ extension Ghostty {
                 guard let urlPtr = openUrl.url, openUrl.len > 0 else { return true }
                 let buf = UnsafeRawBufferPointer(start: urlPtr, count: Int(openUrl.len))
                 let urlString = String(bytes: buf, encoding: .utf8) ?? ""
+                let surfaceId = target.tag == GHOSTTY_TARGET_SURFACE ? Int(bitPattern: target.target.surface) : nil
 
                 Task { @MainActor in
+                    // A Rex pane's paths and file links are on the terminal's machine.
+                    if let surfaceId, let view = appInstance.surfaceDelegates[surfaceId]?.delegate as? TerminalView,
+                       view.isRexPane, let path = TerminalView.rexFilePath(fromLink: urlString) {
+                        view.rexOpenFile(path)
+                        return
+                    }
                     guard let url = URL(string: urlString) else { return }
                     await UIApplication.shared.open(url)
                 }

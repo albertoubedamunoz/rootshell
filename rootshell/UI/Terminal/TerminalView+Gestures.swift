@@ -433,6 +433,11 @@ extension Ghostty.TerminalView {
 
     /// URLs go to the system; paths open the file manager on this pane's host.
     func openLink(_ link: String) {
+        // A Rex pane's paths are on the terminal's machine: download and open.
+        if isRexPane, let path = Self.rexFilePath(fromLink: link) {
+            rexOpenFile(path)
+            return
+        }
         if !Self.isFilePathLink(link), let url = URL(string: link) {
             UIApplication.shared.open(url)
             return
@@ -448,6 +453,7 @@ extension Ghostty.TerminalView {
     /// Open / Copy for a probed link or path; empty without one.
     private func linkMenuItems(for linkURL: String?) -> [UIMenuElement] {
         guard let linkURL, !linkURL.isEmpty else { return [] }
+        if let rexItems = rexLinkMenuItems(for: linkURL) { return rexItems }
         let isPath = Self.isFilePathLink(linkURL)
         var items: [UIMenuElement] = []
         if !isPath || canRevealPathsInFileManager {
@@ -868,7 +874,7 @@ extension Ghostty.TerminalView {
                 // for real only when the user taps Paste.
                 let pasteboard = UIPasteboard.general
                 let hasClipboard = pasteboard.hasPasteableContentWithoutPrompt
-                    || (attachmentUploadSSHConfig != nil && pasteboard.numberOfItems > 0)
+                    || ((attachmentUploadSSHConfig != nil || isRexPane) && pasteboard.numberOfItems > 0)
                 let wasStationary = startPoint.map { abs($0.x - location.x) < 10 && abs($0.y - location.y) < 10 } ?? false
 
                 if hasSelection || (wasStationary && hasClipboard) {
@@ -1068,8 +1074,9 @@ extension Ghostty.TerminalView {
 
         // SSH paste must inspect providers before choosing a textual URL. A
         // copied PDF commonly advertises both public.pdf and public.file-url;
-        // the provider path preserves attachment-first upload semantics.
-        if attachmentUploadSSHConfig != nil {
+        // the provider path preserves attachment-first upload semantics. A Rex
+        // pane sends any file it is pasted the same way.
+        if attachmentUploadSSHConfig != nil || isRexPane {
             let itemProviders = pasteboard.itemProviders
             if !itemProviders.isEmpty {
                 paste(itemProviders: itemProviders)
@@ -1117,6 +1124,7 @@ extension Ghostty.TerminalView {
         // `com.apple.uikit.image`. Those identifiers are part of UIImage's
         // paste configuration on Catalyst but do not conform to public.image.
         if super.canPaste(itemProviders) { return true }
+        if isRexPane, RexIncomingFiles.carriesFiles(itemProviders) { return true }
 
         let acceptsText = itemProviders.contains { provider in
             provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
@@ -1139,6 +1147,12 @@ extension Ghostty.TerminalView {
             .map { $0.registeredTypeIdentifiers.joined(separator: "|") }
             .joined(separator: " ; ")
         Ghostty.logger.info("paste(itemProviders:) offered types: \(typeSummary)")
+
+        // A Rex pane sends files to its terminal's machine through the server.
+        if isRexPane, RexIncomingFiles.carriesFiles(itemProviders) {
+            rexSendFiles(from: itemProviders, origin: .paste)
+            return
+        }
 
         let containsAttachments = itemProviders.contains {
             $0.canLoadObject(ofClass: UIImage.self)
@@ -1462,14 +1476,17 @@ extension Ghostty.TerminalView {
             return
         }
         let candidate = candidates[index]
+        // Item providers call back on a background queue. Holding the view only
+        // weakly there means those callbacks can never deallocate it off-main.
+        let target = WeakPasteTarget(view: self)
 
         func tryNextCandidate() {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else {
+            DispatchQueue.main.async {
+                guard let view = target.view else {
                     completion?(false)
                     return
                 }
-                self.loadPastedPlainText(
+                view.loadPastedPlainText(
                     candidates: candidates,
                     at: index + 1,
                     completion: completion
@@ -1482,23 +1499,23 @@ extension Ghostty.TerminalView {
                 tryNextCandidate()
                 return
             }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else {
+            DispatchQueue.main.async {
+                guard let view = target.view else {
                     completion?(false)
                     return
                 }
-                let inserted = self.insertPastedText(text)
+                let inserted = view.insertPastedText(text)
                 completion?(inserted)
             }
         }
 
         candidate.provider.loadDataRepresentation(
             forTypeIdentifier: candidate.typeIdentifier
-        ) { [weak self] data, _ in
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
+        ) { data, _ in
+            DispatchQueue.main.async {
+                guard target.view != nil else { return }
                 if let data,
-                   let text = self.decodePastedText(
+                   let text = Self.decodePastedText(
                        data,
                        typeIdentifier: candidate.typeIdentifier
                    ),
@@ -1520,7 +1537,7 @@ extension Ghostty.TerminalView {
                         } else if let string = item as? NSString {
                             finish(with: String(string))
                         } else if let data = item as? Data {
-                            finish(with: self.decodePastedText(
+                            finish(with: Self.decodePastedText(
                                 data,
                                 typeIdentifier: candidate.typeIdentifier
                             ))
@@ -1533,7 +1550,11 @@ extension Ghostty.TerminalView {
         }
     }
 
-    private func decodePastedText(_ data: Data, typeIdentifier: String) -> String? {
+    private nonisolated struct WeakPasteTarget: Sendable {
+        weak var view: Ghostty.TerminalView?
+    }
+
+    private static func decodePastedText(_ data: Data, typeIdentifier: String) -> String? {
         if typeIdentifier == UTType.utf16PlainText.identifier {
             return String(data: data, encoding: .utf16)
                 ?? String(data: data, encoding: .utf16LittleEndian)
@@ -1588,6 +1609,7 @@ extension Ghostty.TerminalView {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if let enabled = canPerformRexFloatingAction(action) { return enabled }
         if action == #selector(menuChoosePaneToSwap(_:)) {
             return enclosingSplitHost?.canChoosePaneToSwap == true
         }
@@ -1959,14 +1981,9 @@ extension Ghostty.TerminalView {
             guard herdrCoreUploadTarget != nil else { return gatewayConfig }
             return gatewayConfig ?? SSHConfig(host: controller.coreName ?? "herdr-core", username: "", authMethod: .none)
         }
-        // A Rex block runs on the host of the terminal whose connection
-        // carries the server. Reached any other way, there is no upload route.
-        if let binding = rexPaneBinding {
-            guard let gateway = RexController.controller(forGateway: binding.gatewayUUID)?.gatewayTerminal else {
-                return nil
-            }
-            return Self.attachmentUploadSSHConfig(forGateway: gateway)
-        }
+        // A Rex pane sends files through its server on every transport
+        // (`rexSendFiles`), never over SFTP.
+        if rexPaneBinding != nil { return nil }
         return nil
     }
 
@@ -2003,12 +2020,9 @@ extension Ghostty.TerminalView {
             guard !binding.address.contains("/"),
                   let gateway = HerdrCoreController.controller(forGateway: binding.gatewayUUID)?.gateway else { return false }
             effectiveTerminal = gateway
-        } else if let binding = rexPaneBinding {
-            // The pane's own config is `.local()`; only a server on this
-            // machine's socket can read a path here.
-            guard let controller = RexController.controller(forGateway: binding.gatewayUUID),
-                  case .localSocket = controller.endpoint else { return false }
-            return true
+        } else if rexPaneBinding != nil {
+            // Files reach a Rex pane through its server (`rexSendFiles`).
+            return false
         } else {
             effectiveTerminal = self
         }
@@ -2185,6 +2199,8 @@ extension Ghostty.TerminalView {
         activeUploader = nil
         herdrCoreUploadTask?.cancel()
         herdrCoreUploadTask = nil
+        rexUploadTask?.cancel()
+        rexUploadTask = nil
         NotificationCenter.default.post(
             name: .ghosttyAttachmentUploadStateChanged,
             object: self,
@@ -2952,6 +2968,8 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
             menuItems.append(clipboardManagerAction)
         }
 
+        menuItems.append(contentsOf: rexFileMenuItems())
+
         // Opens on this pane's host and folder, so it's reachable without a keyboard.
         menuItems.append(UIAction(
             title: String(localized: "File Manager"),
@@ -3020,6 +3038,9 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
             splitRight, splitLeft, splitDown, splitUp
         ])
         menuItems.append(splitMenu)
+
+        // Rex floating panes: float, dock, minimize, and bring them back.
+        menuItems.append(contentsOf: rexFloatingMenuElements())
 
         // Re-run multiplexer discovery. High in the menu because this is the only
         // route to it for touch users, and hidden on surfaces that can't scan.

@@ -539,8 +539,15 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// Rounded panes widen it to the card gap.
     static var dividerVisibleThickness: CGFloat { PaneCardStyle.isEnabled ? PaneCardStyle.gap : 2 }
     private let dividerTouchThickness: CGFloat = 24
-    private var tree: SplitTree<SplitPaneView>?
-    private var focusedPane: SplitPaneView?
+    private(set) var tree: SplitTree<SplitPaneView>?
+    private(set) var focusedPane: SplitPaneView?
+    /// Floating panes: one chrome view per group, their panes' containers,
+    /// and where a group the user is dragging sits until the server agrees.
+    var floatingHost: FloatingPaneHostView?
+    var floatingLayerViews: [String: FloatingPaneLayerView] = [:]
+    var floatingContainers: [ObjectIdentifier: UIView] = [:]
+    var floatingFrameOverrides: [String: CGRect] = [:]
+    var floatingTaskbar: FloatingTaskbarView?
     private var hasCompletedHerdrLayout = false
     private let herdrMetricsRefresh = HerdrLayoutRefresh()
     private var needsFocusRestoration = false
@@ -614,6 +621,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         armCardThemeObservation()
         let settingChanges = SettingsStore.shared.changes()
         let fingerprintChanges = HostFingerprintRegistry.shared.changes()
+        let cornerChanges = SettingsStore.shared.changes()
         hostTintTasks = [
             Task { @MainActor [weak self] in
                 for await change in settingChanges where change.contains(Settings.Theme.hostTint.name) {
@@ -623,6 +631,12 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             Task { @MainActor [weak self] in
                 for await _ in fingerprintChanges where SettingsStore.shared.get(Settings.Theme.hostTint) {
                     self?.updateFocusAppearance()
+                }
+            },
+            // Minimized floating panes line up in the chosen corner.
+            Task { @MainActor [weak self] in
+                for await change in cornerChanges where change.contains(Settings.Multiplexer.rexMinimizedCorner.name) {
+                    self?.setNeedsLayout()
                 }
             },
         ]
@@ -718,6 +732,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         // SwiftUI calls this on every MainView body evaluation. Only a real
         // tree or focus change may relayout every attached pane.
         let treeChanged = self.tree?.root != tree.root || self.tree?.zoomed != tree.zoomed
+            || self.tree?.floating != tree.floating || self.tree?.minimized != tree.minimized
+        if self.tree?.floating != tree.floating { dropSettledFloatingOverrides(old: self.tree?.floating ?? [], new: tree.floating) }
         let focusChanged = self.focusedPane !== focusedPane
         if treeChanged || focusChanged { dismissPaneZoomPicker(restoreFocus: false) }
         if treeChanged { hasCompletedHerdrLayout = false }
@@ -802,6 +818,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
         attachedContainers.removeAll()
         borderEligibility.removeAll()
+        detachFloatingLayers()
         tree = nil
         focusedPane = nil
     }
@@ -831,6 +848,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             cleanupTerminalViews(keeping: [])
             hideUnusedDividers(from: dividerReuseIndex)
             updateDeadMarginOverlay(contentRect: nil)
+            layoutFloatingLayers()
             return
         }
 
@@ -838,6 +856,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             cleanupTerminalViews(keeping: [])
             hideUnusedDividers(from: dividerReuseIndex)
             updateDeadMarginOverlay(contentRect: nil)
+            layoutFloatingLayers()
+            restoreFocusAfterLayoutIfNeeded()
             return
         }
 
@@ -864,6 +884,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                isRoot: rootNode == tree.root, projection: projection, usedTerminals: &usedTerminals)
         cleanupTerminalViews(keeping: usedTerminals)
         hideUnusedDividers(from: dividerReuseIndex)
+        layoutFloatingLayers()
         updateCardBackdrop()
         applyKeyboardUnderlap()
         updateCardDepth()
@@ -1468,7 +1489,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
     /// the pane keeps its slot's origin and gives up the cells past the
     /// grid. A grid larger than the slot is shown with smaller text, which
     /// the pane sees to; until its cells have shrunk it keeps its slot.
-    private func rexPaneFrame(_ slot: CGRect, for terminal: Ghostty.TerminalView) -> CGRect {
+    func rexPaneFrame(_ slot: CGRect, for terminal: Ghostty.TerminalView) -> CGRect {
         guard let grid = terminal.herdrTargetGrid else {
             terminal.fitRexFont(grid: nil, required: .zero, slot: slot.size)
             return slot
@@ -1659,7 +1680,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         scrollView.setProgressBarPresentationSuppressed(suppressesLocalBar)
     }
 
-    private func frames(
+    func frames(
         for bounds: CGRect,
         ratio: CGFloat,
         direction: SplitTree<SplitPaneView>.Direction
@@ -1815,9 +1836,12 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
                     continue
                 }
                 Ghostty.logger.debug("SplitTreeHostingView: Removing container for unused pane")
-                (container as? Ghostty.TerminalScrollView)?
-                    .setProgressBarPresentationSuppressed(false)
-                container.removeFromSuperview()
+                // A pane that went to float lives in its group's chrome now.
+                if container.superview === self {
+                    (container as? Ghostty.TerminalScrollView)?
+                        .setProgressBarPresentationSuppressed(false)
+                    container.removeFromSuperview()
+                }
                 borderEligibility.removeValue(forKey: identifier)
                 containersToRemove.append(identifier)
             }
@@ -2469,7 +2493,6 @@ extension Notification.Name {
     static let ghosttyEmbeddedMoshSessionDidChange = Notification.Name("com.rootshell.embeddedMoshSessionDidChange")
     static let ghosttyEmbeddedTrzszSessionDidChange = Notification.Name("com.rootshell.embeddedTrzszSessionDidChange")
     static let ghosttyAttachmentUploadStateChanged = Notification.Name("com.rootshell.attachmentUploadStateChanged")
-    static let ghosttySearchStateChanged = Notification.Name("com.rootshell.searchStateChanged")
     static let bellTriggered = Notification.Name("com.rootshell.bellTriggered")
     static let toggleAIAgent = Notification.Name("com.rootshell.toggleAIAgent")
     static let toggleVoiceAgent = Notification.Name("com.rootshell.toggleVoiceAgent")
@@ -2502,7 +2525,6 @@ extension Notification.Name {
     static let previousGroup = Notification.Name("com.rootshell.previousGroup")
     static let nextGroup = Notification.Name("com.rootshell.nextGroup")
     static let tabSwitcherVisibilityChanged = Notification.Name("com.rootshell.tabSwitcherVisibilityChanged")
-    static let ghosttyComposeStateChanged = Notification.Name("com.rootshell.composeStateChanged")
     static let toggleFullScreen = Notification.Name("com.rootshell.toggleFullScreen")
     static let showTmuxSessions = Notification.Name("com.rootshell.showTmuxSessions")
     static let discoverSessions = Notification.Name("com.rootshell.discoverSessions")
@@ -2511,7 +2533,6 @@ extension Notification.Name {
     static let muxSessionDidDetach = Notification.Name("com.rootshell.muxSessionDidDetach")
     static let showToolbarSettings = Notification.Name("com.rootshell.showToolbarSettings")
     static let forceASCIIKeyboardChanged = Notification.Name("com.rootshell.forceASCIIKeyboardChanged")
-    static let ghosttySessionDiscoveryChanged = Notification.Name("com.rootshell.sessionDiscoveryChanged")
 }
 
 /// `ghosttyDidUpdateScrollbar` userInfo keys.

@@ -275,13 +275,6 @@ struct MainView: View {
     @State var showAskpassPrompt = false
     
     
-    // Search state change trigger - incremented to force re-render when search opens/closes
-    @State var searchStateVersion: Int = 0
-    @State var composeStateVersion: Int = 0
-    // Restoration state change trigger - incremented to force re-render when restoration state changes
-    // (TerminalView is a class, so @State doesn't observe its @Published properties)
-    @State var restorationVersion: Int = 0
-    @State var sessionDiscoveryVersion: Int = 0
     @State var windowSceneSessionID: String?
     @State var windowSafeAreaInsets: EdgeInsets = EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
     // Window-space bottom of the system status bar; 0 while it is hidden.
@@ -739,6 +732,13 @@ struct MainView: View {
             .focusedSceneValue(\.canChoosePaneToSwap,
                                canChooseSelectedPaneToZoom
                                 && (terminals[selectedTabIndex].isTmuxWindow || terminals[selectedTabIndex].isRexWindow))
+            .focusedSceneValue(\.isRexTab, isSelectedTabRex)
+    }
+
+    private var isSelectedTabRex: Bool {
+        guard !isAnySheetPresented, terminals.indices.contains(selectedTabIndex) else { return false }
+        let tab = terminals[selectedTabIndex]
+        return tab.isRexWindow && RexController.controller(forTab: tab)?.isActive == true
     }
 
     private var canChooseSelectedPaneToZoom: Bool {
