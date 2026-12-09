@@ -94,6 +94,8 @@ struct MainView: View {
     /// reads at property granularity, so a title change on one tab no longer
     /// invalidates sibling tabs or the surrounding chrome.
     @State var tabsModel = TabsModel()
+    /// Presenter mode on a connected display or AirPlay receiver.
+    @State var externalDisplay = ExternalDisplayPresentation()
 
     /// Source-compat shim. Most call sites use `terminals[i].xxx` (which works
     /// in-place because `TabModel` is a class) or array-mutating helpers like
@@ -154,6 +156,8 @@ struct MainView: View {
     /// User-requested pane close awaiting confirmation. The UUID preserves the
     /// original target if focus or tab selection changes while the dialog is up.
     @State var pendingClosePaneID: UUID?
+    /// Panes the confirmed close takes along: the rest of a floating group.
+    @State var pendingClosePaneCompanionIDs: [UUID] = []
     /// User-requested tab close awaiting confirmation.
     @State var pendingTabClose: PendingTabClose?
     @State var pendingNewTabRequest: NewTabRequest?
@@ -728,17 +732,22 @@ struct MainView: View {
         let alertContent = applyAlertModifiers(overlayContent)
         return applyLifecycleHandlers(alertContent)
             .iPadVisor(ghosttyApp: ghosttyApp, windowID: windowId, modalPresented: isAnySheetPresented)
+            .modifier(ExternalDisplayAccessoryModifier(
+                presentation: externalDisplay, tabsModel: tabsModel, windowId: windowId))
             .focusedSceneValue(\.canChoosePaneToZoom, canChooseSelectedPaneToZoom)
             .focusedSceneValue(\.canChoosePaneToSwap,
                                canChooseSelectedPaneToZoom
                                 && (terminals[selectedTabIndex].isTmuxWindow || terminals[selectedTabIndex].isRexWindow))
-            .focusedSceneValue(\.isRexTab, isSelectedTabRex)
+            .focusedSceneValue(\.holdsFloatingPanes, selectedTabFloatingPanes != nil)
+            .focusedSceneValue(\.minimizesFloatingPanes, selectedTabFloatingPanes?.supportsMinimizingFloatingPanes == true)
+            .focusedSceneValue(\.opensFloatingPanes, selectedTabFloatingPanes.map {
+                $0.canOpenFloatingPane(in: terminals[selectedTabIndex])
+            } == true)
     }
 
-    private var isSelectedTabRex: Bool {
-        guard !isAnySheetPresented, terminals.indices.contains(selectedTabIndex) else { return false }
-        let tab = terminals[selectedTabIndex]
-        return tab.isRexWindow && RexController.controller(forTab: tab)?.isActive == true
+    private var selectedTabFloatingPanes: (any FloatingPaneController)? {
+        guard !isAnySheetPresented, terminals.indices.contains(selectedTabIndex) else { return nil }
+        return FloatingPanes.controller(forTab: terminals[selectedTabIndex])
     }
 
     private var canChooseSelectedPaneToZoom: Bool {

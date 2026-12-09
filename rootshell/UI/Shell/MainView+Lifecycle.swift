@@ -318,11 +318,11 @@ extension MainView {
 
         for tab in terminals {
             if tab.id == selectedID || tab.id == previewedID || exposeVisibleIDs.contains(tab.id) {
-                for terminal in tab.splitTree { terminal.setOcclusion(true) }
+                tab.splitTree.setOcclusion(visible: true)
             } else if preserveIDs.contains(tab.id) {
                 continue
             } else {
-                for terminal in tab.splitTree { terminal.setOcclusion(false) }
+                tab.splitTree.setOcclusion(visible: false)
             }
         }
 
@@ -903,7 +903,7 @@ extension MainView {
                     // chunked replay. All panes: VNC panes clear their
                     // presentation suspend through setOcclusion(true) too.
                     let currentVisiblePanes: [SplitPaneView] =
-                        resolveVisibleTab().map { Array($0.splitTree) } ?? []
+                        resolveVisibleTab().map { $0.splitTree.shownLeaves } ?? []
                     for pane in currentVisiblePanes {
                         pane.setOcclusion(true)
                     }
@@ -927,7 +927,7 @@ extension MainView {
                 //    resumes alongside the terminal renderers.
                 let occStart = CFAbsoluteTimeGetCurrent()
                 let currentVisiblePanes: [SplitPaneView] =
-                    currentTab.map { Array($0.splitTree) } ?? []
+                    currentTab.map { $0.splitTree.shownLeaves } ?? []
                 for pane in currentVisiblePanes {
                     pane.setOcclusion(true)
                 }
@@ -948,7 +948,7 @@ extension MainView {
             }
         } else {
             let occStart = CFAbsoluteTimeGetCurrent()
-            let visiblePanes: [SplitPaneView] = visibleTab.map { Array($0.splitTree) } ?? []
+            let visiblePanes: [SplitPaneView] = visibleTab.map { $0.splitTree.shownLeaves } ?? []
             for pane in visiblePanes {
                 pane.setOcclusion(true)
                 if pane.asTerminal != nil {
@@ -1268,8 +1268,13 @@ extension MainView {
                 ])
                 return
             }
+            // Only a gate that was shut has Rex work to pick up; an
+            // inactive-to-active return must not cut a reconnect's backoff.
+            let gateWasShut = Ghostty.isAppBackgroundedAtomic
             ghosttyApp.isInBackground = false
             Ghostty.isAppBackgroundedAtomic = false
+            #else
+            let gateWasShut = false
             #endif
             let suppressedSnapshot = LifecycleDebugLogger.shared.snapshotAndResetSuppression()
             LifecycleDebugLogger.shared.checkpoint("FG.gate.flipped", ms: nil, [
@@ -1295,6 +1300,9 @@ extension MainView {
 
             // Tmux topology and OSC 52 writes held while processing in the background.
             ghosttyApp.releaseBackgroundHolds()
+
+            // Rex reconnects and pane streams skipped while the gate was shut.
+            if gateWasShut { RexController.foregroundGateDidOpen() }
 
             // BISECT GATE 3: defer the appTick mailbox drain during the
             // resume quiet window. Toggle via BisectFlags.gate3_appTick.

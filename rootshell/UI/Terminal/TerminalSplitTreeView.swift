@@ -124,7 +124,15 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
-    var surfaceTabID: UUID?
+    var surfaceTabID: UUID? {
+        didSet {
+            if let surfaceTabID, surfaceTabID != oldValue {
+                Self.hostsByTab.setObject(self, forKey: surfaceTabID as NSUUID)
+            }
+        }
+    }
+    /// Each tab's host, for pictures of a tab whose every pane is minimized.
+    static let hostsByTab = NSMapTable<NSUUID, SplitTreeHostingView>.strongToWeakObjects()
     var integratedTabSurface: IntegratedTabSurface? {
         didSet {
             guard oldValue !== integratedTabSurface else { return }
@@ -870,6 +878,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
             updateDeadMarginOverlay(contentRect: nil)
             layoutFloatingLayers()
             restoreFocusAfterLayoutIfNeeded()
+            // A tmux window whose every pane floats still has a size.
+            pushTmuxClientSizeIfNeeded()
             return
         }
 
@@ -970,7 +980,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         // re-pushes the settled size (deduped by the controller).
         guard !KeyboardTracker.shared.isPreservingKeyboardForOverlay(in: window) else { return }
         guard isActiveTab, let tree else { return }
-        guard tree.count >= 2,
+        // A sole tiled pane sizes its window itself, panes floating over it or not.
+        guard tree.root?.leaves().count != 1,
               let pane = tree.terminalLeaves.first(where: { $0.isTmuxPane }),
               let binding = pane.tmuxPaneBinding,
               let controller = TmuxController.controller(forOwnerSurface: binding.parentSurface),
@@ -1068,7 +1079,8 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
 
     private func tmuxWindowCells() -> (cols: UInt16, rows: UInt16)? {
         guard let tree,
-              let rootNode = tree.zoomed ?? tree.root,
+              // A window whose every pane floats is budgeted as one bare pane.
+              let rootNode = tree.zoomed ?? tree.root ?? tree.floating.first?.node,
               let pane = multiplexerMetricPane(in: tree),
               let size = pane.surfaceSize,
               size.cell_width_px > 0, size.cell_height_px > 0,
@@ -1665,7 +1677,7 @@ final class SplitTreeHostingView: UIView, IntegratedTabJoinObserver {
         }
     }
 
-    private func nearestViewController() -> UIViewController? {
+    func nearestViewController() -> UIViewController? {
         var responder: UIResponder? = next
         while let current = responder {
             if let viewController = current as? UIViewController {
