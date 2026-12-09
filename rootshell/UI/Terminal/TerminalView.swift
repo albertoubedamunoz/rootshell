@@ -527,7 +527,7 @@ extension Ghostty {
                 if (tmuxPaneBinding == nil) != (oldValue == nil) {
                     syncProjectedRemotePortMonitor()
                 }
-                refreshPanePresentationTitle()
+                refreshPanePresentationTitle(immediate: true)
             }
         }
         var isTmuxPane: Bool { tmuxPaneBinding != nil }
@@ -554,7 +554,7 @@ extension Ghostty {
                 if (herdrPaneBinding == nil) != (oldValue == nil) {
                     invalidateWritingAssistance(resetDocument: true)
                     syncProjectedRemotePortMonitor()
-                    refreshPanePresentationTitle()
+                    refreshPanePresentationTitle(immediate: true)
                 }
             }
         }
@@ -926,7 +926,7 @@ extension Ghostty {
 
         /// Connection configuration for this terminal session
         var connectionConfig: ConnectionConfig {
-            didSet { refreshPanePresentationTitle() }
+            didSet { refreshPanePresentationTitle(immediate: true) }
         }
 
         /// The profile ID that created this terminal (nil for non-profile connections)
@@ -1449,6 +1449,10 @@ extension Ghostty {
 
         // Mouse/trackpad state
         var mousePressed = false
+        /// Set when handleMouseDown opened a Cmd-clicked link itself and sent
+        /// libghostty no press, so the matching release must not reach it
+        /// either: Ghostty opens links on release and would open it again.
+        var mouseReleaseSuppressedForLink = false
         var selectionMouseDragActive = false {
             didSet { if selectionMouseDragActive { cancelHerdrReturnToLive() } }
         }
@@ -1832,7 +1836,7 @@ extension Ghostty {
                 UTType.plainText.identifier,
             ])
             pasteConfiguration = terminalPasteConfiguration
-            refreshPanePresentationTitle()
+            refreshPanePresentationTitle(immediate: true)
 
             // The session controller owns this terminal's TerminalSession/PTY
             // and relays session events back through the TerminalSessionHost
@@ -1849,9 +1853,9 @@ extension Ghostty {
             }
             state.onUserOverrideTitleChanged = { [weak self] in
                 guard let self else { return }
-                self.refreshPanePresentationTitle()
+                self.refreshPanePresentationTitle(immediate: true)
                 if self.isHerdrPane {
-                    self.publishHerdrTitle()
+                    self.publishHerdrTitle(immediate: true)
                 }
             }
             state.onMouseCaptureChanged = { [weak self] oldValue, newValue in
@@ -2128,6 +2132,7 @@ extension Ghostty {
 
             // 3.25. Stop any scroll or pointer display links
             cancelMomentumScrolling()
+            clearNativeScrollActivity()
             stopRightClickMonitoring()
 
             // 4. Unregister/free surface and re-arm first-frame tracking for a
@@ -3087,6 +3092,9 @@ extension Ghostty {
             mods: ghostty_input_mods_e = Ghostty.Input.Mods.none.cMods
         ) {
             invalidateWritingAssistance()
+            // A forwarded press owns the next release, even if a consumed
+            // Cmd-click's release never arrived to clear the suppression.
+            if action == GHOSTTY_MOUSE_PRESS { mouseReleaseSuppressedForLink = false }
             if let state = herdrEndpointPane {
                 if state.capturesMouse {
                     state.mouse(kind: action == GHOSTTY_MOUSE_PRESS ? 0 : 1,
@@ -4082,6 +4090,7 @@ extension Ghostty {
                 Ghostty.logger.warning("didMoveToWindow called but window is nil!")
                 unregisterWindowFocusObservers()
                 applyGhosttyFocus(false)
+                clearNativeScrollActivity()
                 resetKeyboardInteractionState(sendSyntheticKeyReleases: true)
                 syncSelectionHandlesForSurfaceActivity()
                 #if targetEnvironment(macCatalyst)
@@ -5485,6 +5494,16 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
         // Title-only output raises no content edge, so it reports its own
         // activity.
         AgentAttentionCenter.shared.noteTitleActivity(terminal: self)
+        // While backgrounded, cache directly into sessionProvidedTitle (and
+        // notify AgentAttentionCenter) without arming a RunLoop debounce timer
+        // or mutating @Observable state.
+        if Ghostty.isAppBackgroundedAtomic {
+            titleChangeTimer?.invalidate()
+            titleChangeTimer = nil
+            pendingTitleChange = nil
+            applyCoalescedTitleChange(title)
+            return
+        }
         // Coalesce rapid title changes (0.075s, like macOS): the latest title
         // applies once no newer one arrived for that long. A burst moves the
         // deadline and shares one timer instead of replacing it per title.
@@ -5604,13 +5623,14 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
     /// reach the UI.
     func replayCachedSessionStateOnForeground() {
         if isHerdrPane {
-            publishHerdrTitle()
+            publishHerdrTitle(immediate: true)
         }
         if let replayedPwd = state.replayCachedSessionStateOnForeground(skipTitleReplay: isHerdrPane) {
             if case .local = connectionConfig {
                 connectionConfig = .local(workingDirectory: replayedPwd)
             }
         }
+        refreshPanePresentationTitle(immediate: true)
     }
 
     /// Applies a new connection-health value with the cache + skip-while-backgrounded
@@ -6296,7 +6316,7 @@ extension Ghostty.TerminalView: GhosttyActionDelegate {
 extension Ghostty.TerminalView {
     /// Keep split chrome and pane-level agent cards on a stable, non-empty
     /// title without changing the existing tab-title rules.
-    func refreshPanePresentationTitle() {
+    func refreshPanePresentationTitle(immediate: Bool = false) {
         let resolved: String
         if let override = userOverrideTitle?
             .trimmingCharacters(in: .whitespacesAndNewlines),
@@ -6336,8 +6356,91 @@ extension Ghostty.TerminalView {
             }
         }
 
-        if presentation.title != resolved {
-            presentation.title = resolved
+        if Ghostty.isAppBackgroundedAtomic {
+            state.presentationTitleTimer?.invalidate()
+            state.presentationTitleTimer = nil
+            state.presentationTitleThrottle.reset()
+            return
+        }
+
+        if immediate {
+            state.presentationTitleTimer?.invalidate()
+            state.presentationTitleTimer = nil
+            state.presentationTitleThrottle.recordImmediatePublication(
+                at: ProcessInfo.processInfo.systemUptime
+            )
+            if presentation.title != resolved {
+                presentation.title = resolved
+            }
+            return
+        }
+
+        ensurePresentationScrollActivityObserver()
+        let decision = state.presentationTitleThrottle.submit(
+            resolved,
+            currentPublished: presentation.title,
+            now: ProcessInfo.processInfo.systemUptime,
+            isScrolling: TerminalScrollActivity.isActive
+        )
+        applyPresentationTitleDecision(decision)
+    }
+
+    private func ensurePresentationScrollActivityObserver() {
+        guard state.presentationScrollActivityObserver == nil else { return }
+        state.presentationScrollActivityObserver = NotificationCenter.default.addObserver(
+            forName: TerminalScrollActivity.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !TerminalScrollActivity.isActive else { return }
+                self.state.presentationTitleThrottle.noteScrollingEnded()
+                if self.state.presentationTitleThrottle.hasPendingValue {
+                    self.flushPendingPanePresentationTitle()
+                }
+            }
+        }
+    }
+
+    private func flushPendingPanePresentationTitle() {
+        guard !Ghostty.isAppBackgroundedAtomic else {
+            state.presentationTitleTimer?.invalidate()
+            state.presentationTitleTimer = nil
+            state.presentationTitleThrottle.reset()
+            return
+        }
+        let decision = state.presentationTitleThrottle.pollDue(
+            currentPublished: presentation.title,
+            now: ProcessInfo.processInfo.systemUptime,
+            isScrolling: TerminalScrollActivity.isActive
+        )
+        applyPresentationTitleDecision(decision)
+    }
+
+    private func applyPresentationTitleDecision(_ decision: TerminalTitlePublicationThrottle.Decision) {
+        switch decision {
+        case .noop:
+            if !state.presentationTitleThrottle.hasPendingValue {
+                state.presentationTitleTimer?.invalidate()
+                state.presentationTitleTimer = nil
+            }
+        case .publishNow(let next):
+            state.presentationTitleTimer?.invalidate()
+            state.presentationTitleTimer = nil
+            if presentation.title != next {
+                presentation.title = next
+            }
+        case .scheduleAfter(let delay):
+            state.presentationTitleTimer?.invalidate()
+            let timer = Timer(timeInterval: max(0.005, delay), repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.state.presentationTitleTimer = nil
+                    self.flushPendingPanePresentationTitle()
+                }
+            }
+            state.presentationTitleTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
         }
     }
 
