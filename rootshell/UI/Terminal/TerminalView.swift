@@ -601,6 +601,10 @@ extension Ghostty {
         /// A size found too large for a grid in a slot: growing back stops
         /// short of it, so rounding of the cell size cannot swing the size.
         var rexFitCeiling: (cols: Int, rows: Int, slot: CGSize, size: Double)?
+        /// The fit font change the surface has not applied yet: until it
+        /// has, its cell size belongs to the size before.
+        var rexFitInFlight: (change: UInt64, size: Double?, skippedFit: Bool)?
+        var rexFitChangeCount: UInt64 = 0
         var herdrTitleState = HerdrPaneTitleState()
         var herdrTitlePublicationUptime: TimeInterval?
 
@@ -5250,6 +5254,14 @@ extension Ghostty {
             guard let session = session else {
                 // Expected for Catalyst PTY mode - no action needed
                 return
+            }
+
+            // A Rex pane's held output waits for the terminal to reach a
+            // grid. This report says one was applied, but a later one may
+            // have been since, so the terminal is asked where it is now.
+            // Ahead of the checks below, which skip a size already sent on.
+            if applied != nil, let rex = session as? RexPaneSession, rex.output.isHolding {
+                confirmRexTerminalGrid(for: rex)
             }
 
             // If the session instance changed (e.g., reconnect), resend size even if unchanged.

@@ -1244,6 +1244,24 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         self.windowId = windowId
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Full screen and back changes this pane's size on the display.
+        refreshMatchClientDensity()
+    }
+
+    /// While this window presents on an external display, Match Client asks
+    /// for the pixels the display shows this pane at, not the device's.
+    func refreshMatchClientDensity() {
+        let density = ExternalDisplayPresentation.mirroredPixelDensity(
+            forWindow: windowId,
+            viewSize: bounds.size,
+            fitsWhole: superview is PaneFullScreenContainerView)
+        if session.matchClientPixelDensity != density {
+            session.matchClientPixelDensity = density
+        }
+    }
+
     override func prepareForAttachment(to parentViewController: UIViewController?) -> Bool {
         // Initial attachment creates the hosting controller from
         // didMoveToWindow. On a live cross-window transfer it already exists,
@@ -1507,6 +1525,9 @@ extension VNCPaneView {
 
 extension VNCPaneView: RemoteScreenPane {
     var paneDisplayName: String { config.displayName }
+    var videoRenderers: [VideoBandLayerRenderer] { [session.videoBandRenderer, session.secondaryVideoBandRenderer] }
+    /// Automatic reconnect keeps the framebuffer up behind its overlay.
+    var presentsLivePicture: Bool { session.connectionState.isConnected && session.isPresentingPicture }
     var connectionConfig: ConnectionConfig { .vnc(config) }
     var displayTitlePublisher: AnyPublisher<String, Never> { $displayTitle.eraseToAnyPublisher() }
     var fullScreenFailureMessage: String? {
