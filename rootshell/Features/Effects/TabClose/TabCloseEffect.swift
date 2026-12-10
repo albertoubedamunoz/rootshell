@@ -7,6 +7,7 @@ nonisolated enum TabCloseEffect: String, CaseIterable, SettingValue {
     case blackHole = "black-hole"
     case glass = "shattered-glass"
     case slime = "dripping-slime"
+    case crt = "crt-power-off"
 
     var title: String {
         switch self {
@@ -14,6 +15,7 @@ nonisolated enum TabCloseEffect: String, CaseIterable, SettingValue {
         case .blackHole: String(localized: "Black Hole")
         case .glass: String(localized: "Shattered Glass")
         case .slime: String(localized: "Dripping Slime")
+        case .crt: String(localized: "CRT Power-Off")
         }
     }
 }
@@ -77,7 +79,7 @@ final class TabCloseEffectStage: UIView {
     private var closingID: UUID?
 
     func stop() {
-        player?.isPaused = true
+        player?.stop()
         player?.removeFromSuperview()
         player = nil
         closingID = nil

@@ -897,6 +897,8 @@ extension Ghostty {
                 keyboardAccessoryController?.setAIAgentOverlayActive(aiAgentOverlayActive)
             }
         }
+        /// The AI Agent sidebar is open beside this terminal (touch platforms).
+        private(set) var aiAgentSidebarOpen = false
         /// Whether the theme picker overlay is visible over this terminal's tab.
         var themePickerOverlayActive: Bool = false
 
@@ -1237,14 +1239,15 @@ extension Ghostty {
             static let carriageReturn = "\r"
         }
 
+        /// Whether a pointer is over this view. Tracked on iPad too: Command
+        /// only re-checks the link under a pointer that is really here.
+        var isMouseInsideView: Bool = false
+
         #if targetEnvironment(macCatalyst)
         // MARK: Cursor Management (Mac Catalyst)
 
         /// Current cursor to display when mouse is over this view
         var currentCursor: NSCursor = .iBeam
-
-        /// Whether the mouse is currently inside this view's bounds
-        var isMouseInsideView: Bool = false
 
         /// Cursor registration token while hovered (Mac Catalyst only)
         var cursorToken: UUID?
@@ -1453,6 +1456,9 @@ extension Ghostty {
         /// libghostty no press, so the matching release must not reach it
         /// either: Ghostty opens links on release and would open it again.
         var mouseReleaseSuppressedForLink = false
+        /// Whether Ghostty holds a Command key press sent for link hover, so
+        /// its release goes out exactly once.
+        var linkHoverCommandKeySent = false
         var selectionMouseDragActive = false {
             didSet { if selectionMouseDragActive { cancelHerdrReturnToLive() } }
         }
@@ -1531,7 +1537,14 @@ extension Ghostty {
         /// Currently held hardware keyboard modifiers (tracked for mouse event modifier state).
         var heldHardwareModifiers: Ghostty.Input.Mods {
             get { inputController.heldHardwareModifiers }
-            set { inputController.heldHardwareModifiers = newValue }
+            set {
+                inputController.heldHardwareModifiers = newValue
+                #if !targetEnvironment(macCatalyst)
+                // iPad hover reads this value, so every writer also reports
+                // Command here. Catalyst reads live event flags instead.
+                syncLinkHoverCommandKey(mods: newValue)
+                #endif
+            }
         }
 
         // GCKeyboard modifier state can remain stale across app/window deactivation
@@ -2379,6 +2392,9 @@ extension Ghostty {
             setupASCIIKeyboardObserver()
             setupWritingAssistance()
             setupTypingPrediction()
+            #if targetEnvironment(macCatalyst)
+            setupModifierFlagsObserver()
+            #endif
 
             #if !targetEnvironment(macCatalyst) && !os(visionOS)
             // Re-evaluate the home-indicator bottom inset live when the
@@ -2548,6 +2564,48 @@ extension Ghostty {
             }
             cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
         }
+
+        /// Reports Command going down or up to Ghostty as a key event, as
+        /// AppKit's flagsChanged would. Ghostty answers a modifier key by
+        /// re-checking the link under the pointer: no motion report, no pointer reveal.
+        func syncLinkHoverCommandKey(mods: Ghostty.Input.Mods) {
+            let down = mods.contains(.cmd)
+            guard down != linkHoverCommandKeySent else { return }
+            // A press needs a pointer resting in the focused pane. The release
+            // always follows it, so an underline can never stick.
+            if down {
+                guard surface != nil, isFirstResponder, windowIsActiveForFocus(),
+                      isMouseInsideView, !mousePressed else { return }
+            }
+            linkHoverCommandKeySent = down
+            guard let surface,
+                  let nativeKeyCode = Ghostty.Input.nativeKeyCode(for: .keyboardLeftGUI) else { return }
+            let event = Ghostty.Input.KeyEvent(
+                nativeKeyCode: nativeKeyCode,
+                action: down ? .press : .release,
+                mods: mods
+            )
+            _ = event.withCValue { ghostty_surface_key(surface, $0) }
+        }
+
+        #if targetEnvironment(macCatalyst)
+        /// On Mac a modifier pressed on its own reaches no key handler, so
+        /// AppKit's flags-changed events report Command for link hover.
+        private func setupModifierFlagsObserver() {
+            ModifierFlagsMonitor.installIfNeeded()
+            let observer = NotificationCenter.default.addObserver(
+                forName: ModifierFlagsMonitor.didChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                let flags = note.userInfo?[ModifierFlagsMonitor.flagsKey] as? UInt ?? 0
+                MainActor.assumeIsolated {
+                    self?.syncLinkHoverCommandKey(mods: ModifierFlagsMonitor.ghosttyMods(flags))
+                }
+            }
+            cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
+        }
+        #endif
 
         #if !targetEnvironment(macCatalyst) && !os(visionOS)
         private func setupBottomInsetObserver() {
@@ -4069,6 +4127,15 @@ extension Ghostty {
             syncSelectionHandlesForSurfaceActivity()
         }
 
+        /// Beside the sidebar the terminal stays usable: AI mode holds only while it
+        /// isn't focused, so a tap brings its own keyboard and the chat's keyboard
+        /// gets no stray toolbar row.
+        func setAIAgentSidebarOpen(_ open: Bool) {
+            guard aiAgentSidebarOpen != open else { return }
+            aiAgentSidebarOpen = open
+            setAIAgentOverlayActive(open && !isFirstResponder)
+        }
+
         func setThemePickerOverlayActive(_ active: Bool) {
             guard themePickerOverlayActive != active else { return }
             themePickerOverlayActive = active
@@ -4095,6 +4162,8 @@ extension Ghostty {
                 syncSelectionHandlesForSurfaceActivity()
                 #if targetEnvironment(macCatalyst)
                 clearCursorRegistration()
+                #else
+                isMouseInsideView = false
                 #endif
                 return
             }
@@ -4317,6 +4386,9 @@ extension Ghostty {
                 return false
             }
 
+            // Before the input views are chosen, so they are the terminal's own.
+            if aiAgentSidebarOpen { setAIAgentOverlayActive(false) }
+
             // Apply the window's hide intent before acquiring first responder
             // so inputView already returns the toolbar/empty view and the
             // keyboard never flashes on tab switch or overlay dismissal.
@@ -4333,6 +4405,7 @@ extension Ghostty {
             } else {
                 result = super.becomeFirstResponder()
             }
+            if !result, aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
 
             if result {
                 // Consume the one-shot focus hint on EVERY successful
@@ -4401,6 +4474,7 @@ extension Ghostty {
             keyboardAccessoryController?.cancelTouchKeyboardInteraction()
             let result = super.resignFirstResponder()
             if result {
+                if aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
                 // Ownership ends only on a real focus loss. An incoming
                 // terminal has usually claimed the keyboard already, in which
                 // case this is a no-op and its floating card survives.
