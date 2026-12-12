@@ -644,6 +644,16 @@ extension VNCKeyboardAccessoryCoordinator: TerminalKeyboardAccessoryHost {
         pane?.toggleBrightnessHUD()
     }
 
+    func keyboardShowRemoteDisplays() {
+        (pane as? VNCPaneView)?.showDisplayPicker()
+    }
+
+    func keyboardTogglePictureInPicture() {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        (pane as? VNCPaneView)?.togglePictureInPicture()
+        #endif
+    }
+
     func keyboardTypePassword(pressingReturn: Bool) {
         inputGeneration &+= 1
         pane?.typePasswordFromKeyboardToolbar(pressingReturn: pressingReturn)

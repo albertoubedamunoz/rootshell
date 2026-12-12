@@ -233,7 +233,14 @@ final class BrowserSession {
     }
 
     private func record(_ event: SOCKS5ProxyServer.Event) {
-        let label = holder.state.upstream?.label ?? routeLabel
+        // A restored route can predate the first peer list. Resolve its name
+        // when the connection occurs, after the on-demand engine has started.
+        let label: String
+        if case .exitNode = route {
+            label = routeLabel
+        } else {
+            label = holder.state.upstream?.label ?? routeLabel
+        }
         let entry: BrowserConnectionEvent
         switch event {
         case .opened(let host, let port):
@@ -300,6 +307,8 @@ final class BrowserSession {
             return DirectUpstream(path: path)
         case .tailnet:
             return TailnetUpstream()
+        case .exitNode(let id):
+            return TailnetUpstream(exitNodeID: id)
         case .sshProfile(let id, let firstHop):
             return SSHProfileUpstream(profileID: id, label: label, firstHop: firstHop, onHostKeyValidation: prompt)
         case .tsshProfile(let id):
@@ -321,6 +330,13 @@ final class BrowserSession {
             return path.shortName
         case .tailnet:
             return "Tailscale"
+        case .exitNode(let id):
+            #if CHINA_BUILD
+            let name = id
+            #else
+            let name = TailnetInAppEngine.shared.status?.peers?.first { $0.nodeID == id }?.displayName ?? id
+            #endif
+            return String(localized: "via \(name)", comment: "Browser route through a server, e.g. via bastion")
         case .sshProfile(let id, _), .tsshProfile(let id):
             let name = ConnectionProfileManager.shared.profile(for: id)?.name ?? String(localized: "missing profile", comment: "Browser route to a deleted profile")
             return String(localized: "via \(name)", comment: "Browser route through a server, e.g. via bastion")
@@ -432,6 +448,27 @@ final class BrowserSession {
         await BrowserSessions.clearData(forJar: base)
     }
 
+    /// Typing must never start a connection outside the page's route or use
+    /// its cookies. If the route isn't ready, the bar still has local matches.
+    func searchSuggestions(for search: BrowserSearch) async -> BrowserSearch.Suggestions {
+        guard !key.isEphemeral, !isShutDown, server?.isListening == true,
+              let proxy = currentProxyConfiguration, let url = search.suggestionURL,
+              SettingsStore.shared.value(Settings.Browser.searchSuggestions),
+              !Task.isCancelled else { return .init() }
+        let config = URLSessionConfiguration.ephemeral
+        config.proxyConfigurations = [proxy]
+        config.httpCookieStorage = nil
+        config.httpCookieAcceptPolicy = .never
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 3
+        let client = URLSession(configuration: config, delegate: BrowserSuggestionDelegate(), delegateQueue: nil)
+        defer { client.invalidateAndCancel() }
+        guard let data = await Self.streamBoundedBody(request: URLRequest(url: url), using: client,
+                                                     maxBytes: 32 * 1024) else { return .init() }
+        return search.suggestions(from: data)
+    }
+
     // MARK: - Favicons (origin-scoped, routed strictly through this session's proxy)
 
     private var currentProxyConfiguration: ProxyConfiguration?
@@ -446,21 +483,6 @@ final class BrowserSession {
         for task in faviconInFlight.values { task.cancel() }
         faviconInFlight.removeAll()
         favicons.resetMemory()
-    }
-
-    /// Canonical `scheme://host[:port]` origin key for HTTP(S) pages.
-    nonisolated static func originKey(for url: URL?) -> String? {
-        guard let url,
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let rawHost = url.host(), !rawHost.isEmpty else { return nil }
-        let host = rawHost.lowercased()
-        let formattedHost = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-        let defaultPort = scheme == "https" ? 443 : 80
-        if let port = url.port, port != defaultPort {
-            return "\(scheme)://\(formattedHost):\(port)"
-        }
-        return "\(scheme)://\(formattedHost)"
     }
 
     /// A single download per origin serves every subscribed pane. Only the
@@ -587,6 +609,15 @@ final class BrowserSession {
     }
 }
 
+private nonisolated final class BrowserSuggestionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 private nonisolated final class BrowserFaviconSessionDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate, Sendable {
     let certificateExceptions: [String: String]
     let trustedLoopbackPort: Int?
@@ -599,6 +630,8 @@ private nonisolated final class BrowserFaviconSessionDelegate: NSObject, URLSess
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
         -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
+        // Background favicon fetches must never identify the user to a site.
+        if space.authenticationMethod == NSURLAuthenticationMethodClientCertificate { return (.useCredential, nil) }
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trust = space.serverTrust else {
             return (.performDefaultHandling, nil)

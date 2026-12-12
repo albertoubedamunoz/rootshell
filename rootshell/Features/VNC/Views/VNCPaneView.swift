@@ -96,6 +96,8 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     let keyboardCapture: VNCKeyboardCapture
     /// The last screen seen, shown until the session draws its own.
     let snapshots: RemoteScreenSnapshotRecorder
+    /// Last seen in this pane only, keyed by the Mac's display ID.
+    @Published var displayThumbnails: [UInt32: CGImage] = [:]
     fileprivate let initialViewportPanningMode: RemoteViewportPanningMode
     fileprivate let initialPointerMode: RemotePointerMode
 
@@ -119,6 +121,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// password load failed) surfaced before the package session ever
     /// starts, so the package's own recovery overlay can't render it.
     @Published private(set) var launchErrorMessage: String?
+
+    // A missing jump profile can sync later. The pane's own config is immutable.
+    var canRetryLaunch: Bool { config.sessionPreferenceError == nil }
 
     /// True while jump credentials and the custom transport are being
     /// prepared, before VNCSession can transition from `.idle` to
@@ -235,7 +240,11 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// The route the session's password, or the open prompt, belongs to.
     @Published private(set) var route: RemoteScreenRoute? {
         // The route can move between attempts; snapshots follow the session.
-        didSet { snapshots.endpoint = route?.snapshotEndpoint }
+        didSet {
+            let endpoint = route?.snapshotEndpoint(for: config.sessionPreference)
+            if endpoint != snapshots.endpoint { displayThumbnails.removeAll() }
+            snapshots.endpoint = endpoint
+        }
     }
     /// The prompt reopened because the jump route moved under it.
     @Published private(set) var promptRouteChanged = false
@@ -295,9 +304,35 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     private var windowIsActive = true
     private var isClosed = false
     private var closeRequested = false
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    @Published var pictureInPictureFailed = false
+
+    // Split navigation focuses the new pane before calling focusDidChange(false)
+    // on the old one. Follow the actual selection, including tab restoration.
+    override var isLogicallyFocused: Bool {
+        didSet {
+            if oldValue != isLogicallyFocused { updatePictureInPicture() }
+        }
+    }
+
+    func togglePictureInPicture() {
+        guard !isClosed else { return }
+        VNCPictureInPicture.shared.toggle(for: self)
+    }
+
+    fileprivate func updatePictureInPicture() {
+        guard !isClosed, VNCPictureInPicture.isSupported else { return }
+        // Window focus falls as the scene resigns active. Preserve AVKit's
+        // prepared source until it has handled that transition.
+        if let scene = window?.windowScene, scene.activationState != .foregroundActive { return }
+        VNCPictureInPicture.shared.update(self, eligible:
+            window != nil && windowIsActive && isLogicallyFocused && !overlayOwnsKeyboard && snapshots.isLive)
+    }
+    #endif
     /// Remains false while an auto-enter request is waiting for this pane to
     /// become the selected tab's focused leaf (notably during state restore).
     private var hasHandledAutomaticFullScreen = false
+    @Published fileprivate private(set) var automaticCurtain: VNCAutomaticCurtain = .idle
     /// A tab switch temporarily exits the window-level takeover so another
     /// tab can render. Returning to this pane should restore that takeover,
     /// independent of the profile's initial auto-full-screen preference.
@@ -330,7 +365,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         // The session reports what its view shows: the selected display
         // only, and every display that is on screen.
         self.snapshots = RemoteScreenSnapshotRecorder(
-            endpoint: config.currentRoute.snapshotEndpoint,
+            endpoint: config.currentRoute.snapshotEndpoint(for: config.sessionPreference),
             canPersist: RemoteScreenSnapshotRecorder.savedProfilePoints,
             hasLivePicture: { [session] in session.isPresentingPicture }
         ) { [session] in
@@ -378,6 +413,16 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         clipboardSynchronizer.setHostWindowActive(false)
         applyClipboardSyncDefault(encryption: session.negotiatedContentEncryption)
         let sessionLabel = config.displayName
+
+        // Jump-tunnel host-key and certificate prompts ride the per-window
+        // alert queue of whichever window holds the pane when they arrive.
+        onHostKeyValidation = { @Sendable [weak self] request in
+            await MainAlertController.routeHostKeyValidation(request, sessionLabel: sessionLabel, from: self)
+        }
+        onCertificateValidation = { @Sendable [weak self] request in
+            await MainAlertController.routeCertificateValidation(request, sessionLabel: sessionLabel, from: self)
+        }
+
         clipboardSynchronizer.onTransfer = { direction, text in
             let source: ClipboardEntry.Source = switch direction {
             case .deviceToRemote:
@@ -429,6 +474,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         reportMenuShortcutForwarding()
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        updatePictureInPicture()
+        #endif
         guard window != nil, !isClosed else { return }
         if isLogicallyFocused, !overlayOwnsKeyboard {
             captureKeyboard()
@@ -531,6 +579,14 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     func connectIfNeeded() {
         guard !hasStartedConnect, !isClosed, !needsPassword,
               launchErrorMessage == nil else { return }
+
+        // Synced profiles and restored panes can bypass the connection form.
+        if let error = config.sessionPreferenceError {
+            passwordHandoff = nil
+            launchErrorMessage = error
+            fullScreenController?.refreshFailureOverlay()
+            return
+        }
 
         let route = config.currentRoute
         self.route = route
@@ -752,7 +808,7 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// Retry after a launcher failure: clears the error and re-runs the
     /// normal connect flow (password re-resolves from the Keychain).
     func retryLaunch() {
-        guard launchErrorMessage != nil else { return }
+        guard canRetryLaunch, launchErrorMessage != nil else { return }
         launchErrorMessage = nil
         connectIfNeeded()
     }
@@ -847,6 +903,10 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
         shouldRestoreFullScreenAfterTabSwitch = true
     }
 
+    func showDisplayPicker() {
+        NotificationCenter.default.post(name: .vncShowDisplayPicker, object: self)
+    }
+
     /// HUD "Enter/Exit Full Screen": routed to MainView via notification
     /// (same pane-to-window pattern as `.closeSplit`) so the per-window
     /// PaneFullScreenController handles it.
@@ -861,12 +921,18 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     /// name into `displayTitle` once connected.
     private func observeSession() {
         guard !isClosed else { return }
-        let (state, serverName, encryption, canRequestHDR) = withObservationTracking {
+        let (state, serverName, encryption, canRequestHDR, curtain) = withObservationTracking {
             (
                 session.connectionState,
                 session.serverName,
                 session.negotiatedContentEncryption,
-                session.canRequestVirtualDisplayHDR
+                session.canRequestVirtualDisplayHDR,
+                automaticCurtain.next(
+                    enabled: config.automaticallyEnableCurtainMode,
+                    connected: session.connectionState.isConnected,
+                    supported: session.supportsCurtainMode,
+                    curtained: session.isCurtained,
+                    requestFailed: session.curtainChangeFailed)
             )
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -874,12 +940,21 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
             }
         }
 
+        if automaticCurtain != curtain {
+            automaticCurtain = curtain
+            if curtain == .requesting {
+                session.setCurtainMode(true)
+            }
+        }
         applyClipboardSyncDefault(encryption: encryption)
         if canRequestHDR {
             restoreHDRIfNeeded()
         }
         logConnectionStateChangeIfNeeded(state)
         snapshots.sessionConnectionChanged(isConnected: state.isConnected)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if !state.isConnected { VNCPictureInPicture.shared.invalidate(self) }
+        #endif
 
         if state.isConnected, !serverName.isEmpty {
             let resolved = userOverrideTitle ?? serverName
@@ -1038,6 +1113,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     override func setOverlayOwnsKeyboard(_ owns: Bool) {
         guard overlayOwnsKeyboard != owns else { return }
         overlayOwnsKeyboard = owns
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        updatePictureInPicture()
+        #endif
         if owns {
             if keyboardCapture.isCaptured {
                 // Snapshot the toolbar reserve and the software-keyboard
@@ -1236,6 +1314,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     override func setWindowActive(_ active: Bool) {
         windowIsActive = active
         clipboardSynchronizer.setHostWindowActive(active)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        updatePictureInPicture()
+        #endif
     }
 
     override func retargetWindow(to windowId: String) {
@@ -1279,6 +1360,9 @@ final class VNCPaneView: SplitPaneView, ObservableObject {
     override func prepareForClose() {
         guard !isClosed else { return }
         isClosed = true
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        VNCPictureInPicture.shared.invalidate(self)
+        #endif
         connectionTask?.cancel()
         connectionTask = nil
         debugHeartbeatTask?.cancel()
@@ -1481,8 +1565,8 @@ extension Notification.Name {
     /// takeover; handled by the owning MainView.
     static let vncToggleFullScreen = Notification.Name("com.rootshell.vncToggleFullScreen")
 
-    /// Posted by a VNCPaneView (object) to present the Connection Info sheet;
-    /// handled by the owning MainView.
+    /// The owning MainView presents these sheets for the requesting pane.
+    static let vncShowDisplayPicker = Notification.Name("com.rootshell.vncShowDisplayPicker")
     static let vncShowConnectionInfo = Notification.Name("com.rootshell.vncShowConnectionInfo")
     /// A pane's pre-disconnect action failed and needs the user's decision.
     static let vncPreDisconnectFailed = Notification.Name("com.rootshell.vncPreDisconnectFailed")
@@ -1613,6 +1697,14 @@ struct VNCPaneRootView: View {
                         display: {
                             VNCQuickModeMenu(pane: pane)
                             VNCHDRMenuToggle(pane: pane)
+                            #if os(iOS) && !targetEnvironment(macCatalyst)
+                            if VNCPictureInPicture.isSupported {
+                                Button(action: pane.togglePictureInPicture) {
+                                    Label("Picture in Picture", systemImage: "pip.enter")
+                                }
+                                .disabled(!pane.snapshots.isLive)
+                            }
+                            #endif
                         },
                         keyboard: {
                             #if !os(visionOS)
@@ -1622,7 +1714,7 @@ struct VNCPaneRootView: View {
                             }
                             #endif
                         },
-                        session: { VNCConnectionInfoMenuItem(pane: pane) })
+                        session: { VNCSessionMenuItems(pane: pane) })
                 )
                 .screenPlaceholder {
                     RemoteScreenLastSeenPlaceholder(recorder: pane.snapshots)
@@ -1650,6 +1742,14 @@ struct VNCPaneRootView: View {
                 VNCSessionOverlay(pane: pane)
             }
         }
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        .onChange(of: pane.snapshots.isLive, initial: true) { pane.updatePictureInPicture() }
+        .alert("Picture in Picture Unavailable", isPresented: $pane.pictureInPictureFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Wait for the remote screen to appear, then try again.")
+        }
+        #endif
         // Match the terminal's full-screen layout: let the remote desktop
         // occupy the container safe areas, including the home-indicator
         // strip. PaneFullScreenController ends the pane above a docked
@@ -1658,6 +1758,56 @@ struct VNCPaneRootView: View {
             .container,
             edges: pane.isDetachedForFullScreen ? .all : []
         )
+        .overlay {
+            if pane.automaticCurtain == .waitingForSupport || pane.automaticCurtain == .requesting {
+                // Keep the notice clear of the camera cutout in either orientation.
+                GeometryReader { proxy in
+                    VNCCurtainNotice(requesting: pane.automaticCurtain == .requesting)
+                        .frame(maxWidth: .infinity)
+                        .padding(proxy.safeAreaInsets)
+                }
+            }
+        }
+    }
+}
+
+/// Warn from the start, even on servers that never announce support. Keep
+/// listening for a late announcement after the user dismisses the notice.
+private struct VNCCurtainNotice: View {
+    let requesting: Bool
+    @State private var dismissed = false
+
+    var body: some View {
+        if !dismissed {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Group {
+                        if requesting {
+                            Text("Waiting for Curtain Mode confirmation")
+                        } else {
+                            Text("Curtain Mode is currently unavailable")
+                        }
+                    }
+                    .font(.subheadline.bold())
+                    Text("Anyone near the remote computer may still see your session.")
+                        .font(.footnote)
+                }
+                Button {
+                    dismissed = true
+                } label: {
+                    Label("Dismiss", systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            .padding(.leading)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .padding(8)
+        }
     }
 }
 
@@ -1809,7 +1959,7 @@ private struct VNCSessionOverlay: View {
                 VNCConnectionFailureCard(
                     subtitle: pane.config.displayName,
                     message: launchError,
-                    onRetry: { pane.retryLaunch() },
+                    onRetry: pane.canRetryLaunch ? { pane.retryLaunch() } : nil,
                     onCancel: { pane.cancelFailedConnection() }
                 )
             }
@@ -2219,7 +2369,7 @@ struct VNCReconnectCard: View {
 struct VNCConnectionFailureCard: View {
     let subtitle: String
     let message: String
-    let onRetry: () -> Void
+    let onRetry: (() -> Void)?
     let onCancel: () -> Void
     var onExitFullScreen: (() -> Void)?
 
@@ -2263,13 +2413,16 @@ struct VNCConnectionFailureCard: View {
         )
     }
 
+    @ViewBuilder
     private var retryButton: some View {
-        Button(action: onRetry) {
-            Label("Try Again", systemImage: "arrow.clockwise")
-                .frame(minWidth: 140)
+        if let onRetry {
+            Button(action: onRetry) {
+                Label("Try Again", systemImage: "arrow.clockwise")
+                    .frame(minWidth: 140)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
     }
 
     private var cancelButton: some View {
@@ -2383,10 +2536,9 @@ private struct VNCHDRMenuToggle: View {
     }
 }
 
-/// HUD menu extra: presents the Connection Info sheet through the owning
-/// MainView. Observes the session directly for the same capture reason as
-/// VNCQuickModeMenu.
-private struct VNCConnectionInfoMenuItem: View {
+/// Session sheets presented through the owning MainView. Observe the
+/// session directly for the same capture reason as VNCQuickModeMenu.
+private struct VNCSessionMenuItems: View {
     private let pane: VNCPaneView
     @Bindable private var session: VNCSession
 
@@ -2396,6 +2548,13 @@ private struct VNCConnectionInfoMenuItem: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        Button(action: pane.showDisplayPicker) {
+            Label("Displays", systemImage: "display.2")
+        }
+        .disabled(!session.connectionState.isConnected)
+        #endif
+
         Button {
             NotificationCenter.default.post(name: .vncShowConnectionInfo, object: pane)
         } label: {

@@ -40,11 +40,14 @@ struct VNCFormState: Hashable {
     var password: String = ""
     var savePassword: Bool = true
     var security: VNCConnectionConfig.SecurityPreference = .automatic
+    var sessionPreference: VNCConnectionConfig.SessionPreference = .shareConsole
     var quality: VNCConnectionConfig.QualityMode = .adaptive
     var highPerformanceBandwidth: VNCConnectionConfig.HighPerformanceBandwidth = .automatic
+    var streamResolution: VNCConnectionConfig.StreamResolution = .original
     var keyboardToolbar: VNCConnectionConfig.KeyboardToolbarPreference = .followAppSetting
     var remoteSystem: VNCConnectionConfig.RemoteSystemPreference = .automatic
     var automaticallyEnterFullScreen: Bool = false
+    var automaticallyEnableCurtainMode: Bool = false
 
     /// Raw package enum values; nil = package default. Kept raw so the
     /// persisted config stays decoupled from package enum evolution.
@@ -83,11 +86,14 @@ struct VNCFormState: Hashable {
         port = "\(config.port)"
         username = config.username ?? ""
         security = config.security
+        sessionPreference = config.sessionPreference
         quality = config.quality
         highPerformanceBandwidth = config.highPerformanceBandwidth
+        streamResolution = config.streamResolution
         keyboardToolbar = config.keyboardToolbar
         remoteSystem = config.remoteSystem
         automaticallyEnterFullScreen = config.automaticallyEnterFullScreen
+        automaticallyEnableCurtainMode = config.automaticallyEnableCurtainMode
         displaySizingModeRaw = config.displaySizingModeRaw
         displayModeRaw = config.displayModeRaw
         enableRemoteAudio = config.enableRemoteAudio
@@ -130,8 +136,13 @@ struct VNCFormState: Hashable {
 
     // MARK: Validation
 
+    var sessionPreferenceError: String? {
+        sessionPreference.validationError(username: username, security: security)
+    }
+
     var isValid: Bool {
-        guard !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard sessionPreferenceError == nil,
+              !hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let portNum = Int(port), portNum > 0 && portNum <= 65535 else {
             return false
         }
@@ -198,6 +209,9 @@ struct VNCFormState: Hashable {
             throw BuildError(message: String(localized: "Please enter a hostname."))
         }
         let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let sessionPreferenceError {
+            throw BuildError(message: sessionPreferenceError)
+        }
 
         switch preDisconnect.kind {
         case .shortcut:
@@ -248,7 +262,9 @@ struct VNCFormState: Hashable {
             username: trimmedUsername.isEmpty ? nil : trimmedUsername,
             quality: quality,
             highPerformanceBandwidth: highPerformanceBandwidth,
+            streamResolution: streamResolution,
             security: security,
+            sessionPreference: sessionPreference,
             displaySizingModeRaw: displaySizingModeRaw,
             displayModeRaw: displayModeRaw,
             enableRemoteAudio: enableRemoteAudio,
@@ -259,6 +275,7 @@ struct VNCFormState: Hashable {
             keyboardToolbar: keyboardToolbar,
             remoteSystem: remoteSystem,
             automaticallyEnterFullScreen: automaticallyEnterFullScreen,
+            automaticallyEnableCurtainMode: automaticallyEnableCurtainMode,
             preDisconnectAction: preDisconnect.normalized
         )
     }
@@ -344,6 +361,7 @@ struct VNCConnectionFormSections: View {
     var body: some View {
         serverSection
         authenticationSection
+        desktopSessionSection
         qualitySection
         displaySizingSection
 
@@ -394,7 +412,10 @@ struct VNCConnectionFormSections: View {
     private var authenticationSection: some View {
         Section {
             Group {
-                TextField("Username (optional)", text: $form.username)
+                TextField(
+                    form.sessionPreference == .separateSession
+                        ? String(localized: "Username") : String(localized: "Username (optional)"),
+                    text: $form.username)
                     .autocapitalization(.none)
                     .autocorrectionDisabled()
 
@@ -427,8 +448,30 @@ struct VNCConnectionFormSections: View {
         } footer: {
             if hasSavedPassword && !form.savePassword {
                 Text("Turning off Save Password removes the saved password when you save.")
-            } else {
+            } else if form.sessionPreference == .shareConsole {
                 Text("Enter the remote account's username for Apple authentication. Leave it empty to sign in with a plain VNC password.")
+            }
+        }
+    }
+
+    private var desktopSessionSection: some View {
+        Section {
+            Picker("Session Preference", selection: $form.sessionPreference) {
+                Text("Share Current Desktop").tag(VNCConnectionConfig.SessionPreference.shareConsole)
+                Text("Log In as Configured User").tag(VNCConnectionConfig.SessionPreference.separateSession)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            .themedRow()
+        } header: {
+            Text("Session Preference")
+        } footer: {
+            if let error = form.sessionPreferenceError {
+                Text(error).foregroundStyle(.red)
+            } else if form.sessionPreference == .separateSession {
+                Text("If someone else is using the Mac, open a separate desktop for this account. If the Mac declines, the connection stops.")
+            } else {
+                Text("Share the desktop currently in use, even if it belongs to another user.")
             }
         }
     }
@@ -608,6 +651,19 @@ struct VNCConnectionFormSections: View {
                 Text(displaySizing.wrappedValue.explanation)
                     .font(.caption)
                     .foregroundColor(.secondary)
+
+                if displaySizing.wrappedValue == .remoteDisplay,
+                   connectionMode.wrappedValue == .standard,
+                   form.remoteSystem != .linux {
+                    Picker("Stream Resolution", selection: $form.streamResolution) {
+                        Text("100%").tag(VNCConnectionConfig.StreamResolution.original)
+                        Text("50%").tag(VNCConnectionConfig.StreamResolution.half)
+                        Text("Auto").tag(VNCConnectionConfig.StreamResolution.automatic)
+                    }
+                    Text("At 50%, supported Macs send half the width and height without changing the desktop layout. Auto adjusts the resolution as network speed changes.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
             .themedRow()
         }
@@ -647,6 +703,7 @@ struct VNCConnectionFormSections: View {
         Section {
             Group {
                 Toggle("Enter Full Screen on Connect", isOn: $form.automaticallyEnterFullScreen)
+                Toggle("Enable Curtain Mode on Connect", isOn: $form.automaticallyEnableCurtainMode)
 
                 Picker("Keyboard Toolbar", selection: $form.keyboardToolbar) {
                     ForEach(VNCConnectionConfig.KeyboardToolbarPreference.allCases, id: \.self) { preference in
@@ -658,11 +715,14 @@ struct VNCConnectionFormSections: View {
         } header: {
             Text("Session")
         } footer: {
-            #if targetEnvironment(macCatalyst)
-            Text("Full Screen expands this Screen Sharing pane after the connection succeeds. Keyboard Toolbar controls the bar of keys shown over the remote screen.")
-            #else
-            Text("Full Screen expands this Screen Sharing pane after the connection succeeds. Keyboard Toolbar controls the toolbar above the software keyboard.")
-            #endif
+            VStack(alignment: .leading, spacing: 4) {
+                #if targetEnvironment(macCatalyst)
+                Text("Full Screen expands this Screen Sharing pane after the connection succeeds. Keyboard Toolbar controls the bar of keys shown over the remote screen.")
+                #else
+                Text("Full Screen expands this Screen Sharing pane after the connection succeeds. Keyboard Toolbar controls the toolbar above the software keyboard.")
+                #endif
+                Text("Curtain Mode asks the Mac to hide your session on its display each time you connect or reconnect. It requires Remote Management on the Mac.")
+            }
         }
     }
 

@@ -212,7 +212,8 @@ final class PaneFullScreenController {
         } else {
             let host = UIHostingController(rootView: controls)
             host.safeAreaRegions = []
-            host.view.backgroundColor = .black
+            // The shared controls float over the full-screen container's black background.
+            host.view.backgroundColor = .clear
             host.overrideUserInterfaceStyle = .dark
             host.view.frame = rect
             container.insertSubview(host.view, aboveSubview: container.viewport)
@@ -437,6 +438,7 @@ final class PaneFullScreenController {
         }
 
         let subtitle = pane.paneDisplayName
+        let canRetry = failure != nil || pane.canRetryLaunch
         let overlay = RemoteScreenThemedSurface(
             tabId: pane.containingTabID,
             windowId: pane.windowId
@@ -444,7 +446,7 @@ final class PaneFullScreenController {
             VNCConnectionFailureCard(
                 subtitle: subtitle,
                 message: message,
-                onRetry: { [weak self] in self?.retryConnection() },
+                onRetry: canRetry ? { [weak self] in self?.retryConnection() } : nil,
                 onCancel: { [weak pane] in pane?.cancelFailedConnection() },
                 onExitFullScreen: { [weak self] in self?.exit(animated: true) }
             )

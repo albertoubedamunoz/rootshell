@@ -34,6 +34,7 @@ final class BrowserPageModel {
     var canGoForward = false
     var isSecure = false
     var address = BrowserAddressBar()
+    var suggestions = BrowserSuggestionSelection()
     var addressText: String { address.text(for: url) }
     var isEditingAddress: Bool { address.isEditing }
     /// Keep the underlying page (including certificate and error prompts)
@@ -114,6 +115,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var appliedRailPercent: UIEdgeInsets = .zero
     private var hasUsedWideView = false
     private weak var addressField: UITextField?
+    private var inlineCompletion = BrowserInlineCompletion()
     private var hasNavigated = false
     /// WebKit can restore the previous page's URL after a provisional failure.
     private var pendingGET: URL?
@@ -148,6 +150,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private var faviconSubscription: AnyCancellable?
     private var faviconTask: Task<Void, Never>?
     private var pendingTrust: (trust: SecTrust, host: String, port: Int)?
+    private var certificatePrompt: BrowserCertificatePrompt?
     private var backgroundObserver: NSObjectProtocol?
     /// Downloads in flight and where each is saved.
     private var downloadFiles: [ObjectIdentifier: URL] = [:]
@@ -216,7 +219,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     private func observeFavicon() {
         faviconSubscription = nil
         let fallback = BrandMark.symbol(session.key.isEphemeral ? "eye.slash" : "globe")
-        guard let origin = BrowserSession.originKey(for: model.url ?? config.url) else {
+        guard let origin = BrowserAddressInput.originKey(for: model.url ?? config.url) else {
             presentation.paneMark = fallback
             return
         }
@@ -245,6 +248,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window == nil { certificatePrompt?.cancel() }
         if isLogicallyFocused, !isClosed {
             MenuShortcutState.shared.setPaneShortcutPolicy(window == nil ? .standard : .releaseTerminalOnly, for: self)
         }
@@ -335,6 +339,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
             if window != nil { ensureWebView() }
             webView?.setAllMediaPlaybackSuspended(false)
         } else {
+            certificatePrompt?.cancel()
             webView?.setAllMediaPlaybackSuspended(true)
         }
     }
@@ -365,6 +370,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     override func prepareForClose() {
         guard !isClosed else { return }
         isClosed = true
+        certificatePrompt?.cancel()
         MenuShortcutState.shared.setPaneShortcutPolicy(.standard, for: self)
         pendingLoad?.cancel()
         stateSaveTask?.cancel()
@@ -518,9 +524,9 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     private func urlDidChange(_ url: URL?) {
         guard let url else { return }
-        let previousOrigin = BrowserSession.originKey(for: model.url)
+        let previousOrigin = BrowserAddressInput.originKey(for: model.url)
         model.url = url
-        if previousOrigin != BrowserSession.originKey(for: url) {
+        if previousOrigin != BrowserAddressInput.originKey(for: url) {
             faviconTask?.cancel()
             faviconTask = nil
             observeFavicon()
@@ -591,13 +597,9 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         window?.isKeyWindow == true && UIApplication.shared.applicationState == .active
     }
 
-    /// Pages see the tab theme's light or dark for prefers-color-scheme.
-    func applyAppearance(_ scheme: ColorScheme?) {
-        let style: UIUserInterfaceStyle = switch scheme {
-        case .dark: .dark
-        case .light: .light
-        default: .unspecified
-        }
+    /// WebKit inherits this pane's appearance for prefers-color-scheme.
+    func applyAppearance(_ scheme: ColorScheme) {
+        let style: UIUserInterfaceStyle = scheme == .dark ? .dark : .light
         if overrideUserInterfaceStyle != style { overrideUserInterfaceStyle = style }
     }
 
@@ -613,6 +615,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     func requestAddressFocus() {
         if addressField?.isFirstResponder == true {
+            model.suggestions.clearSelection()
             addressField?.selectAll(nil)
             return
         }
@@ -635,6 +638,8 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     private func finishAddressEditing() {
         guard model.isEditingAddress || model.address.needsFocus else { return }
+        inlineCompletion = BrowserInlineCompletion()
+        model.suggestions = BrowserSuggestionSelection()
         model.address.endEditing()
         addressField?.resignFirstResponder()
         updateOverlayVisibility()
@@ -675,6 +680,7 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
     }
 
     func stopLoading() {
+        certificatePrompt?.cancel()
         pendingLoad?.cancel()
         pendingGET = nil
         webView?.stopLoading()
@@ -734,15 +740,23 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
 
     /// Moves this tab to `route`. WebKit sets the proxy per website data
     /// store, so the tab joins that route's session and its page is rebuilt
-    /// there with its back and forward history.
-    func changeRoute(_ route: BrowserRoute) {
-        guard route != session.route, !isClosed else { return }
+    /// there with its back and forward history. A simultaneous navigation
+    /// starts fresh so the old page never loads on the new route.
+    func changeRoute(_ route: BrowserRoute, loading destination: URL? = nil) {
+        guard !isClosed else { return }
+        guard route != session.route else {
+            if let destination { load(destination) }
+            return
+        }
         pendingLoad?.cancel()
+        certificatePrompt?.cancel()
+        // A queued route change can arrive before the first GET commits.
+        let nextPage = destination ?? (webView?.url == nil ? pendingGET : nil)
         pendingGET = nil
         expandChrome()
         faviconTask?.cancel()
         faviconTask = nil
-        let state = webView?.interactionState
+        let state = nextPage == nil ? webView?.interactionState : nil
         let url = webView?.url ?? model.url
         if let old = webView {
             observations.removeAll()
@@ -761,11 +775,26 @@ final class BrowserPaneView: SplitPaneView, ConnectionPane {
         BrowserSessions.retain(session)
         BrowserSessions.release(previous)
         model.route = route
+        // The old web view stopped after its observers were detached.
+        model.isLoading = false
+        model.progress = 0
+        if let nextPage {
+            model.url = nextPage
+            model.title = ""
+            model.canGoBack = false
+            model.canGoForward = false
+            model.isSecure = false
+        }
         observeFavicon()
         refreshTitle()
         chromeHost?.rootView = BrowserChromeView(pane: self, model: model, session: session)
         overlayHost?.rootView = BrowserOverlayView(pane: self, model: model, session: session)
         if isLogicallyFocused { session.presenter = self }
+        if let nextPage {
+            load(nextPage)
+            scheduleStateSave()
+            return
+        }
         let webView = ensureWebView(loadsInitialPage: false)
         pendingLoad = Task {
             guard await routeReady(for: webView) else { return }
@@ -1034,6 +1063,7 @@ extension BrowserPaneView: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        certificatePrompt?.cancel()
         expandChrome()
         setOverlay(nil)
     }
@@ -1057,7 +1087,7 @@ extension BrowserPaneView: WKNavigationDelegate {
 
     private func fetchFaviconIfNeeded(for webView: WKWebView) {
         guard let pageURL = webView.url,
-              let originKey = BrowserSession.originKey(for: pageURL) else { return }
+              let originKey = BrowserAddressInput.originKey(for: pageURL) else { return }
         faviconTask?.cancel()
         let currentSession = session
         let trustedPort = config.trustedLoopbackPort
@@ -1152,6 +1182,23 @@ extension BrowserPaneView: WKNavigationDelegate {
         -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
         switch space.authenticationMethod {
+        case NSURLAuthenticationMethodClientCertificate:
+            guard let request = BrowserCertificateRequest(space, failures: challenge.previousFailureCount),
+                  certificatePrompt == nil, self.webView === webView, !isClosed, !isOccluded,
+                  window != nil, let presenter = presentingController(),
+                  presenter.presentedViewController == nil, !presenter.isBeingDismissed else {
+                // Only an explicit "Continue Without Certificate" may
+                // establish an anonymous connection for a browser challenge.
+                return (.cancelAuthenticationChallenge, nil)
+            }
+            let prompt = BrowserCertificatePrompt(request, route: session.routeLabel)
+            certificatePrompt = prompt
+            defer { certificatePrompt = nil }
+            let response = await prompt.present(from: presenter, in: self)
+            guard self.webView === webView, !isClosed, !isOccluded, window != nil, !Task.isCancelled else {
+                return (.cancelAuthenticationChallenge, nil)
+            }
+            return response
         case NSURLAuthenticationMethodServerTrust:
             guard let trust = space.serverTrust else { return (.performDefaultHandling, nil) }
             if SecTrustEvaluateWithError(trust, nil) { return (.performDefaultHandling, nil) }
@@ -1431,7 +1478,15 @@ extension BrowserPaneView {
 // MARK: - Scrolling browser controls
 
 extension BrowserPaneView: UIScrollViewDelegate {
-    func expandChrome() {
+    func revealChromeFromTap() {
+        barScroll.ignoreCurrentGesture()
+        if let scroll = webView?.scrollView, scroll.isDecelerating || scroll.isScrollAnimating {
+            scroll.stopScrollingAndZooming()
+        }
+        setChromeCollapsed(false)
+    }
+
+    private func expandChrome() {
         barScroll.reset(at: webView?.scrollView.contentOffset.y ?? 0)
         setChromeCollapsed(false)
     }
@@ -1469,6 +1524,7 @@ extension BrowserPaneView: UIScrollViewDelegate {
 extension BrowserPaneView: UITextFieldDelegate {
     func textFieldDidBeginEditing(_ textField: UITextField) {
         guard textField === addressField else { return }
+        inlineCompletion = BrowserInlineCompletion()
         let resuming = model.isEditingAddress
         model.address.beginEditing(model.url)
         if textField.text != model.addressText { textField.text = model.addressText }
@@ -1481,17 +1537,42 @@ extension BrowserPaneView: UITextFieldDelegate {
 
     @objc private func addressChanged(_ textField: UITextField) {
         guard textField === addressField else { return }
-        model.address.update(textField.text ?? "")
+        let text = textField.text ?? ""
+        inlineCompletion.edited(from: model.address.draft ?? "", to: text)
+        model.suggestions.clearSelection()
+        model.address.update(text)
+    }
+
+    /// Keep filtering by the typed prefix while UIKit selects the suffix.
+    /// Return accepts the full text and typing replaces the selection.
+    func completeAddress(prefix: String, completion: String, site: URL? = nil) {
+        guard model.suggestions.selected == nil, let field = addressField,
+              field.isFirstResponder, field.text == prefix, field.markedTextRange == nil,
+              let selection = field.selectedTextRange, selection.isEmpty,
+              field.compare(selection.end, to: field.endOfDocument) == .orderedSame,
+              inlineCompletion.offer(completion, for: prefix, site: site) else { return }
+        field.text = completion
+        if let start = field.position(from: field.beginningOfDocument, offset: prefix.utf16.count) {
+            field.selectedTextRange = field.textRange(from: start, to: field.endOfDocument)
+        }
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         // Validate before resigning. Invalid input keeps its keyboard and draft.
-        submitAddress(textField.text ?? "")
+        if let selected = model.suggestions.selected {
+            navigateFromAddressBar(to: selected.url)
+        } else if let site = inlineCompletion.destination(for: textField.text) {
+            navigateFromAddressBar(to: site)
+        } else {
+            submitAddress(textField.text ?? "")
+        }
         return false
     }
 
     func textFieldDidEndEditing(_ textField: UITextField) {
         guard textField === addressField, model.isEditingAddress else { return }
+        inlineCompletion = BrowserInlineCompletion()
+        model.suggestions = BrowserSuggestionSelection()
         model.address.endEditing(interrupted: !holdsActiveWindow)
         updateOverlayVisibility()
     }

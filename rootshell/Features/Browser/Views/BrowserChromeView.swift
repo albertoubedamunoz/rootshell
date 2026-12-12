@@ -24,8 +24,9 @@ struct BrowserChromeView: View {
     var body: some View {
         // Only one editor and one set of sheet presenters own the pane at a time.
         if model.usesPresenterControls == isPresenter {
-            BrowserChromeContent(pane: pane, model: model, session: session)
-                .browserThemed(pane)
+            let chrome = BrowserChromeContent(pane: pane, model: model, session: session)
+            // The presenter themes the address and preview controls together.
+            if isPresenter { chrome } else { chrome.browserThemed(pane) }
         }
     }
 }
@@ -36,6 +37,7 @@ private struct BrowserChromeContent: View {
     let session: BrowserSession
     @Environment(\.browserChromeColors) private var colors
     @Environment(\.sheetThemeColors) private var sheetColors
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -94,7 +96,10 @@ private struct BrowserChromeContent: View {
             .animation(scrollAnimation, value: slim)
         }
         .background {
-            if model.visibleOverlay != nil {
+            if model.usesPresenterControls {
+                // The controls sit below the page, so there is no page content to fade.
+                Color.clear
+            } else if model.visibleOverlay != nil {
                 colors.page
             } else if reduceTransparency {
                 colors.page
@@ -113,13 +118,13 @@ private struct BrowserChromeContent: View {
         .popover(isPresented: $model.showsRoute) {
             BrowserRouteSheet(pane: pane, model: model, onShowLog: { model.showsRoute = false; model.sheet = .log })
                 .frame(idealWidth: 380, idealHeight: 560)
-                .themedSubSheet(sheetColors)
+                .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
                 .presentationCompactAdaptation(.sheet)
         }
         .popover(isPresented: $model.showsShield) {
             BrowserShieldView(pane: pane, session: session)
                 .frame(idealWidth: 360, idealHeight: 480)
-                .themedSubSheet(sheetColors)
+                .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
                 .presentationCompactAdaptation(.sheet)
         }
         .sheet(item: $model.sheet) { sheet in
@@ -130,7 +135,7 @@ private struct BrowserChromeContent: View {
                 case .downloads: BrowserDownloadsView(model: model)
                 }
             }
-            .themedSubSheet(sheetColors)
+            .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
         }
         .alert(String(localized: "Custom User Agent", comment: "Browser alert title"), isPresented: $model.showsCustomAgent) {
             TextField("Mozilla/5.0 …", text: $model.customAgentText)
@@ -288,7 +293,7 @@ private struct BrowserChromeContent: View {
         .background { addressSurface }
         .overlay {
             if slim {
-                Button { pane.expandChrome() } label: {
+                Button { pane.revealChromeFromTap() } label: {
                     Color.clear.contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -357,17 +362,33 @@ private extension View {
     }
 }
 
-#if os(iOS) && !targetEnvironment(macCatalyst)
 // The address bar may be hosted outside the pane, e.g. on the device
 // while the page is on an external display. Its delegate is the owning pane.
 private final class BrowserAddressField: UITextField {
     override var keyCommands: [UIKeyCommand]? {
-        guard let pane = delegate as? BrowserPaneView, pane.model.usesPresenterControls,
-              let close = BrowserPaneView.closeKeyCommand(selector: #selector(closeSplit(_:)))
-        else { return super.keyCommands }
-        return (super.keyCommands ?? []) + [close]
+        var commands = super.keyCommands ?? []
+        if markedTextRange == nil {
+            for input in [UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow] {
+                let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(moveSelection(_:)))
+                command.wantsPriorityOverSystemBehavior = true
+                commands.append(command)
+            }
+        }
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if let pane = delegate as? BrowserPaneView, pane.model.usesPresenterControls,
+           let close = BrowserPaneView.closeKeyCommand(selector: #selector(closeSplit(_:))) {
+            commands.append(close)
+        }
+        #endif
+        return commands
     }
 
+    @objc private func moveSelection(_ command: UIKeyCommand) {
+        guard markedTextRange == nil, let pane = delegate as? BrowserPaneView else { return }
+        pane.model.suggestions.move(down: command.input == UIKeyCommand.inputDownArrow)
+    }
+
+    #if os(iOS) && !targetEnvironment(macCatalyst)
     @objc private func closeSplit(_ sender: Any?) {
         (delegate as? BrowserPaneView)?.closeSplit(sender)
     }
@@ -383,8 +404,8 @@ private final class BrowserAddressField: UITextField {
             command.repeatBehavior = .nonRepeatable
         }
     }
+    #endif
 }
-#endif
 
 /// Keep one native responder for the lifetime of the bar. UIKit owns the
 /// selection, marked text and clear button throughout an edit.
@@ -394,11 +415,7 @@ private struct BrowserAddressEditor: UIViewRepresentable {
     @Environment(\.browserChromeColors) private var colors
 
     func makeUIView(context: Context) -> UITextField {
-        #if os(iOS) && !targetEnvironment(macCatalyst)
         let field = BrowserAddressField()
-        #else
-        let field = UITextField()
-        #endif
         field.accessibilityLabel = String(localized: "Address", comment: "Browser address field placeholder")
         field.font = .systemFont(ofSize: 17)
         field.keyboardType = .webSearch
@@ -511,6 +528,7 @@ private struct BrowserPageMenu<Label: View>: View {
     @State private var presented = false
     @State private var pending: (() -> Void)?
     @Environment(\.sheetThemeColors) private var sheetColors
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if #available(iOS 27.0, *), UIDevice.current.userInterfaceIdiom == .phone {
@@ -535,7 +553,7 @@ private struct BrowserPageMenu<Label: View>: View {
                             }
                         }
                     }
-                    .themedSubSheet(sheetColors)
+                    .themedSubSheet(sheetColors, fallbackScheme: colorScheme)
                 }
         } else {
             Menu {
@@ -714,14 +732,9 @@ private struct BrowserWideViewButton: View {
     var select: ((@escaping () -> Void) -> Void)?
 
     var body: some View {
-        Button {
+        DuoWideViewButton(isWide: pane.wideViewEnabled) {
             let toggle = { pane.wideViewEnabled.toggle() }
             if let select { select(toggle) } else { toggle() }
-        } label: {
-            Label(pane.wideViewEnabled
-                  ? String(localized: "Use Standard Width", comment: "Duo browser rail button")
-                  : String(localized: "Use Wide View", comment: "Duo browser rail button"),
-                  systemImage: pane.wideViewEnabled ? "arrow.down.right.and.arrow.up.left" : "arrow.left.and.right")
         }
         .disabled(pane.model.url?.host() == nil)
     }

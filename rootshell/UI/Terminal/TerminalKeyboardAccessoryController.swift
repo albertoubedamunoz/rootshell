@@ -43,6 +43,8 @@ protocol TerminalKeyboardAccessoryHost: AnyObject {
     func keyboardToggleMouseCapture()
     func keyboardToggleTrackpadCursor()
     func keyboardToggleBrightnessHUD()
+    func keyboardShowRemoteDisplays()
+    func keyboardTogglePictureInPicture()
     /// Two bare presses of one modifier. Only a remote screen has a use for them.
     func keyboardSendModifierDoublePress(_ modifier: KeyModifiers)
     /// Type the connection's saved password into a remote screen.
@@ -80,6 +82,8 @@ extension TerminalKeyboardAccessoryHost {
     var keyboardGlassBarIsFloating: Bool? { nil }
     func keyboardSendModifierDoublePress(_ modifier: KeyModifiers) {}
     func keyboardTypePassword(pressingReturn: Bool) {}
+    func keyboardShowRemoteDisplays() {}
+    func keyboardTogglePictureInPicture() {}
     func keyboardToggleToolbarFloating() {}
     #if !os(visionOS) && !targetEnvironment(macCatalyst)
     var keyboardSoftwareKeyboardRequest: Bool? { nil }
@@ -1699,6 +1703,14 @@ final class TerminalKeyboardAccessoryController: NSObject {
 
         keyboardAccessory?.onBrightnessBoostRequested = { [weak self] in
             self?.host?.keyboardToggleBrightnessHUD()
+        }
+
+        keyboardAccessory?.onRemoteDisplaysRequested = { [weak self] in
+            self?.host?.keyboardShowRemoteDisplays()
+        }
+
+        keyboardAccessory?.onPictureInPictureRequested = { [weak self] in
+            self?.host?.keyboardTogglePictureInPicture()
         }
 
         keyboardAccessory?.onModifierDoublePressRequested = { [weak self] modifier in

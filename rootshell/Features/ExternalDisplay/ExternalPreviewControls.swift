@@ -23,17 +23,18 @@ struct BrowserPresenterControls: View {
         return pane.session
     }
 
+    private var previewControls: some View {
+        ExternalPreviewControls(presentation: presentation, state: model.externalPreview,
+                                layout: layout, stage: stage, browser: pane, browserDrag: $dragCenter)
+            .frame(height: ExternalPreviewRegions.controlsHeight)
+            .disabled(model.overlay != nil)
+    }
+
     var body: some View {
+        let suggestions = model.isEditingAddress || model.overlay == .start
         VStack(spacing: 0) {
-            if model.isEditingAddress || model.overlay == .start {
-                List {
-                    BrowserSuggestions(draft: model.address.draft, currentURL: model.url,
-                                       onSelect: pane.navigateFromAddressBar)
-                }
-                .themedList()
-                #if !os(visionOS)
-                .scrollDismissesKeyboard(.never)
-                #endif
+            if suggestions {
+                BrowserSuggestions(pane: pane)
             } else {
                 // Panning a live WKWebView under a clip can expose partially
                 // repainted tiles in its snapshots. Move the phone's copy
@@ -49,20 +50,23 @@ struct BrowserPresenterControls: View {
                 }
                 .clipped()
                 .allowsHitTesting(false)
-                if regions.controls.height > 0 {
-                    ExternalPreviewControls(presentation: presentation, state: model.externalPreview,
-                                            layout: layout, stage: stage, browser: pane, browserDrag: $dragCenter)
-                        .frame(height: regions.controls.height)
-                        .disabled(model.overlay != nil)
+                if !regions.inlineBrowserControls, regions.controls.height > 0 {
+                    previewControls.frame(height: regions.controls.height)
                 }
             }
-            BrowserChromeView(pane: pane, model: model, session: session, isPresenter: true)
-                .frame(height: BrowserPaneView.barHeight)
-                .frame(height: regions.addressBarHeight)
-                .clipped()
-                .contentShape(Rectangle())
+            // Keep the editor mounted as it expands into the preview's space.
+            HStack(spacing: 0) {
+                if regions.inlineBrowserControls, !suggestions {
+                    previewControls.padding(.leading, 8)
+                        .frame(width: regions.controls.width)
+                }
+                BrowserChromeView(pane: pane, model: model, session: session, isPresenter: true)
+                    .frame(height: BrowserPaneView.barHeight)
+                    .frame(height: regions.addressBarHeight)
+                    .clipped()
+                    .contentShape(Rectangle())
+            }
         }
-        .browserThemed(pane)
     }
 }
 
@@ -85,7 +89,13 @@ struct ExternalPreviewControls: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let stacked = size.width < 304 && size.height >= 144
+            // Leave space beside the glass without forcing the font controls to scroll.
+            let width = min(size.width, max(304, size.width - 16))
+            let stacked = width < 304 && size.height >= 144
+            let rowWidth = ExternalPreviewRegions.previewControlsWidth + (terminal == nil ? 0 : 100)
+            let rowHeight = ExternalPreviewRegions.controlsHeight
+            let panelWidth = min(width, stacked ? 168 : rowWidth)
+            let panelHeight = stacked ? min(size.height - 8, terminal == nil ? 144 : 184) : rowHeight
             Group {
                 if stacked {
                     VStack(spacing: 0) {
@@ -93,12 +103,12 @@ struct ExternalPreviewControls: View {
                         HStack(spacing: 0) { fitButton; zoomButtons }
                         if let terminal { ExternalFontControls(terminal: terminal) }
                     }
-                } else if size.width < 304, let terminal {
+                } else if panelWidth < 304, let terminal {
                     // In narrow split windows keep the pan target usable and
                     // let the font buttons scroll into reach on the same row.
                     HStack(spacing: 0) {
                         fitButton
-                        overview.frame(width: min(90, max(44, size.width - 150)))
+                        overview.frame(width: min(90, max(44, panelWidth - 150)))
                         ScrollView(.horizontal) {
                             HStack(spacing: 0) {
                                 zoomButtons
@@ -119,10 +129,12 @@ struct ExternalPreviewControls: View {
                             ExternalFontControls(terminal: terminal)
                         }
                     }
-                    .padding(.horizontal, size.width < 340 ? 2 : 8)
+                    .padding(.horizontal, panelWidth < 340 ? 2 : 8)
                 }
             }
-            .frame(maxWidth: 520, maxHeight: stacked ? 184 : 100)
+            .frame(width: panelWidth, height: panelHeight)
+            .foregroundStyle(.primary)
+            .floatingHUDPanelBackground(cornerRadius: rowHeight / 2)
             .frame(width: size.width, height: size.height)
         }
         .buttonStyle(.plain)
@@ -200,7 +212,8 @@ struct ExternalPreviewControls: View {
                     .offset(x: rect.minX, y: rect.minY)
             }
             .clipShape(RoundedRectangle(cornerRadius: 5))
-            .contentShape(Rectangle())
+            // Include the padding in the pan target on the compact row.
+            .contentShape(Rectangle().inset(by: -4))
             .gesture(panGesture(size: size))
         }
         .aspectRatio(stage, contentMode: .fit)

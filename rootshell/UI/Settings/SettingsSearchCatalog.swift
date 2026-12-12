@@ -328,7 +328,10 @@ extension SettingsSearchDestination {
                             "clear all", "delete", "export", "share", "vnc"])
         case .browser:
             Meta(section: .connections, title: String(localized: "Browser", comment: "Settings page title"), systemImage: "safari",
-                 keywords: ["web", "browser", "route", "proxy", "cellular", "wifi", "ad block", "content blocking", "user agent", "tailscale"])
+                 keywords: ["web", "browser", "route", "proxy", "cellular", "wifi", "ad block", "content blocking", "user agent", "tailscale",
+                            "client certificates", "mtls", "pkcs12", "p12", "pfx", "keychain",
+                            "search engine", "suggestions", "autocomplete", "google", "duckduckgo", "duck duck go", "chatgpt", "claude",
+                            "appearance", "light", "dark", "system", "theme"])
         case .uploads:
             Meta(section: .connections, title: String(localized: "Uploads"), systemImage: "arrow.up.doc",
                  keywords: ["upload", "image", "paste", "drop", "attachment", "markdown", "sftp", "pdf", "screenshot"])
@@ -1038,6 +1041,9 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["guide", "tsshd", "mptcp", "hole punch", "server setup"]),
 
             // MARK: Screen Sharing
+            row("screen-sharing-pip", String(localized: "Automatically Enter Picture in Picture"), in: .screenSharing, icon: "pip.enter",
+                keywords: ["pip", "vnc", "floating window", "background", "remote screen"],
+                available: VNCPictureInPicture.isSupported),
             row("screen-sharing-ctrl-opt", String(localized: "Control+Option as Command"), in: .screenSharing, icon: "keyboard",
                 keywords: ["hardware keyboard", "command key", "vnc", "mac"]),
             row("screen-sharing-reserved", String(localized: "Route Reserved Shortcuts to Remote Computer"), in: .screenSharing, icon: "keyboard.badge.ellipsis",

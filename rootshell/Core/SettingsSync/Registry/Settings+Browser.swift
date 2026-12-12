@@ -8,8 +8,14 @@
 
 import Foundation
 
+extension BrowserAppearanceMode: SettingValue {}
+
 nonisolated extension Settings {
     enum Browser {
+        static let appearanceMode = SettingKey(
+            "browser.appearanceMode", default: BrowserAppearanceMode.theme, group: .connections,
+            configKey: "browser-appearance-mode",
+            title: String(localized: "Browser Appearance", comment: "Setting title"))
         static let homepage = SettingKey(
             "browser.homepage", default: "", group: .connections,
             configKey: "browser-homepage",
@@ -22,6 +28,9 @@ nonisolated extension Settings {
             "browser.searchTemplate", default: BrowserAddressInput.defaultSearchTemplate, group: .connections,
             configKey: "browser-search-template",
             title: String(localized: "Browser Search Engine", comment: "Setting title"))
+        static let searchSuggestions = SettingKey(
+            "browser.searchSuggestions", default: true, group: .connections, policy: .deviceOnly,
+            title: String(localized: "Online Search Suggestions", comment: "Browser setting"))
         static let blocksContent = SettingKey(
             "browser.blocksContent", default: true, group: .connections,
             configKey: "browser-content-blocking",
@@ -58,7 +67,8 @@ nonisolated extension Settings {
             title: String(localized: "Open Terminal Links in rootshell Browser", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            homepage.erased, defaultRoute.erased, searchTemplate.erased, blocksContent.erased,
+            appearanceMode.erased, homepage.erased, defaultRoute.erased, searchTemplate.erased, searchSuggestions.erased,
+            blocksContent.erased,
             enabledBlocklists.erased, blockRules.erased, allowRules.erased, blocksWebRTC.erased,
             certificateExceptions.erased, terminalLinksOpenInBrowser.erased, userAgent.erased,
         ]

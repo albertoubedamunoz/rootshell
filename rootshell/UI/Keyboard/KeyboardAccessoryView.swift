@@ -148,6 +148,18 @@ class KeyboardAccessoryView: UIInputView {
         }
     }
 
+    var onRemoteDisplaysRequested: (() -> Void)? {
+        didSet {
+            toolbarView.onRemoteDisplaysRequested = onRemoteDisplaysRequested
+        }
+    }
+
+    var onPictureInPictureRequested: (() -> Void)? {
+        didSet {
+            toolbarView.onPictureInPictureRequested = onPictureInPictureRequested
+        }
+    }
+
     /// Callback when a locked modifier is held
     var onModifierDoublePressRequested: ((KeyModifiers) -> Void)? {
         didSet {
