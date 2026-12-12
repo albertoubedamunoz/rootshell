@@ -369,6 +369,15 @@ final class WindowStateManager {
         guard !hasAttemptedLoad else { return }
         hasAttemptedLoad = true
         _ = loadSavedState()
+        #if targetEnvironment(macCatalyst)
+        // The undo stack lasts one process. Preserve even long-idle panes
+        // from saved windows, including ones that have yet to be created.
+        let keepHistory = Self.isSessionPersistenceEnabled && SettingsStore.shared.value(Settings.SessionRestore.localShellHistory)
+        if !keepHistory || hasAttemptedLoad {
+            let ids = keepHistory ? pendingRestoration?.allTerminalIds ?? [] : []
+            LocalShellHistory.removeOrphans(keeping: ids)
+        }
+        #endif
     }
 
     /// Load saved state from disk (call once at app launch)
@@ -397,6 +406,7 @@ final class WindowStateManager {
             }
             KeychainManager.shared.cleanupOrphanedTrzszSessions(activeTerminalIds: [])
             ScrollbackPersistenceManager.shared.cleanupOrphanedFiles(activeTerminalIds: [])
+            BrowserStateStore.cleanupOrphanedFiles(activeTerminalIds: [])
             return nil
         }
 
@@ -424,6 +434,7 @@ final class WindowStateManager {
                 KeychainManager.shared.cleanupOrphanedMoshSessions(activeTerminalIds: [])
                 KeychainManager.shared.cleanupOrphanedTrzszSessions(activeTerminalIds: [])
                 ScrollbackPersistenceManager.shared.cleanupOrphanedFiles(activeTerminalIds: [])
+                BrowserStateStore.cleanupOrphanedFiles(activeTerminalIds: [])
                 return nil
             }
 
@@ -436,6 +447,7 @@ final class WindowStateManager {
                 KeychainManager.shared.cleanupOrphanedMoshSessions(activeTerminalIds: [])
                 KeychainManager.shared.cleanupOrphanedTrzszSessions(activeTerminalIds: [])
                 ScrollbackPersistenceManager.shared.cleanupOrphanedFiles(activeTerminalIds: [])
+                BrowserStateStore.cleanupOrphanedFiles(activeTerminalIds: [])
                 return nil
             }
 
@@ -449,6 +461,7 @@ final class WindowStateManager {
 
             // Clean up orphaned scrollback files (terminals not in saved state)
             ScrollbackPersistenceManager.shared.cleanupOrphanedFiles(activeTerminalIds: activeTerminalIds)
+            BrowserStateStore.cleanupOrphanedFiles(activeTerminalIds: activeTerminalIds)
 
             Self.logger.info("Loaded saved state: \(state.summary), saved \(self.formatAge(state.savedAt)) ago")
 
@@ -472,6 +485,7 @@ final class WindowStateManager {
             KeychainManager.shared.cleanupOrphanedMoshSessions(activeTerminalIds: [])
             KeychainManager.shared.cleanupOrphanedTrzszSessions(activeTerminalIds: [])
             ScrollbackPersistenceManager.shared.cleanupOrphanedFiles(activeTerminalIds: [])
+            BrowserStateStore.cleanupOrphanedFiles(activeTerminalIds: [])
             return nil
         }
     }
@@ -500,6 +514,7 @@ final class WindowStateManager {
         guard Self.isSessionPersistenceEnabled else {
             Self.logger.debug("Session persistence disabled, skipping restoration")
             ScrollbackPersistenceManager.shared.cleanupOrphanedFiles(activeTerminalIds: [])
+            BrowserStateStore.cleanupOrphanedFiles(activeTerminalIds: [])
             return nil
         }
 

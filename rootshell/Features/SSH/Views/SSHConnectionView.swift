@@ -18,6 +18,8 @@ struct SSHConnectionView: View {
 
     // Quick connect field
     @State private var quickConnectText: String = ""
+    /// Bumped by the Web chip's top-bar Open.
+    @State private var browserOpenRequest = 0
     @State private var isQuickConnectFocused: Bool = false
     
     // Split option for how to open the connection
@@ -284,6 +286,7 @@ struct SSHConnectionView: View {
         case profiles = "Profiles"
         case ssh = "SSH"
         case vnc = "Screen Sharing"
+        case browser = "Web"
         case browse = "Browse"
         case local = "Local Shell"
         case kubernetes = "Kubernetes"
@@ -296,6 +299,7 @@ struct SSHConnectionView: View {
             case .profiles: return String(localized: "Profiles")
             case .ssh: return String(localized: "SSH")
             case .vnc: return String(localized: "Screen Sharing")
+            case .browser: return String(localized: "Web", comment: "Connection panel chip: web browser pages")
             case .browse: return String(localized: "Browse")
             case .local: return String(localized: "Local Shell")
             case .kubernetes: return String(localized: "Kubernetes")
@@ -310,6 +314,7 @@ struct SSHConnectionView: View {
             case .profiles: return "star.fill"
             case .ssh: return "terminal"
             case .vnc: return "display"
+            case .browser: return "safari"
             case .browse: return "list.bullet.rectangle"
             case .local: return "macwindow"
             case .kubernetes: return "helm"
@@ -332,6 +337,8 @@ struct SSHConnectionView: View {
 #endif
 
         types.append(.vnc)
+
+        types.append(.browser)
 
         types.append(.files)
 
@@ -402,6 +409,7 @@ struct SSHConnectionView: View {
         case .profiles: return String(localized: "Profiles")
         case .ssh: return String(localized: "SSH")
         case .vnc: return String(localized: "Screen Sharing")
+        case .browser: return String(localized: "Web", comment: "Connection panel chip: web browser pages")
         case .browse: return String(localized: "Browse")
         case .local: return String(localized: "Local Shell")
         case .kubernetes: return String(localized: "Kubernetes")
@@ -600,6 +608,8 @@ struct SSHConnectionView: View {
             if connectionType == .console || connectionType == .profiles || connectionType == .browse || connectionType == .files
                 || connectionType == .rex {
                 EmptyView()
+            } else if connectionType == .browser {
+                Button(String(localized: "Open", comment: "Browser connect button")) { browserOpenRequest += 1 }
             } else if isConnecting {
                 ProgressView()
             } else {
@@ -638,6 +648,13 @@ struct SSHConnectionView: View {
             case .rex:
                 RexConnectView { endpoint in
                     onRexConnect?(endpoint)
+                    close()
+                }
+            case .browser:
+                BrowserConnectView(openRequest: browserOpenRequest) { config, placement in
+                    NotificationCenter.default.post(name: .openBrowserFromConnections, object: nil, userInfo: [
+                        BrowserPlacementRequest.userInfoKey: BrowserPlacementRequest(pane: nil, config: config, placement: placement),
+                    ])
                     close()
                 }
             }
@@ -735,7 +752,7 @@ struct SSHConnectionView: View {
                 // Screen Sharing has its own connection tab; the terminal
                 // protocols are the only valid choices here.
                 Picker("Protocol", selection: $connectionProtocol) {
-                    ForEach(ConnectionProtocol.allCases.filter { $0 != .vnc && $0 != .kvm && $0 != .local }, id: \.self) { proto in
+                    ForEach(ConnectionProtocol.allCases.filter { $0 != .vnc && $0 != .kvm && $0 != .local && $0 != .browser }, id: \.self) { proto in
                         Label(proto.displayName, systemImage: proto.iconName).tag(proto)
                     }
                 }
@@ -1533,6 +1550,7 @@ struct SSHConnectionView: View {
         case .vnc: return UUID(uuidString: "8B4B6A50-9128-4D16-B90D-4A2E221AA007")!
         case .files: return UUID(uuidString: "8B4B6A50-9128-4D16-B90D-4A2E221AA008")!
         case .rex: return UUID(uuidString: "8B4B6A50-9128-4D16-B90D-4A2E221AA009")!
+        case .browser: return UUID(uuidString: "8B4B6A50-9128-4D16-B90D-4A2E221AA00A")!
         }
     }
     
@@ -3537,7 +3555,7 @@ extension SSHConnectionView {
                         .font(.title3)
                     if !isAllAccountsSelected {
                         Circle()
-                            .fill(.blue)
+                            .fill(.tint)
                             .frame(width: 8, height: 8)
                             .offset(x: 2, y: -2)
                     }
@@ -3548,6 +3566,7 @@ extension SSHConnectionView {
                     accounts: consoleCapableAccounts,
                     selectedAccountIDs: $selectedConsoleAccountIDs
                 )
+                .themedSubSheet(sheetThemeColors)
             }
         }
     }
@@ -4048,25 +4067,28 @@ extension SSHConnectionView {
             ) {
                 // Tag filter button (only show if tags exist)
                 if !availableTags.isEmpty {
-                    Button(action: { showTagFilter = true }) {
+                    Button {
+                        isSearchFocused = false
+                        showTagFilter = true
+                    } label: {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: "tag")
                                 .font(.title3)
                             if !selectedTags.isEmpty {
                                 Circle()
-                                    .fill(.blue)
+                                    .fill(.tint)
                                     .frame(width: 8, height: 8)
                                     .offset(x: 2, y: -2)
                             }
                         }
                     }
+                    .accessibilityLabel("Filter by Tag")
                     .popover(isPresented: $showTagFilter, arrowEdge: .top) {
                         TagFilterPopover(
                             tags: availableTags,
                             selectedTags: $selectedTags
                         )
                         .themedSubSheet(sheetThemeColors)
-                        .presentationCompactAdaptation(.popover)
                     }
                 }
 
@@ -4113,7 +4135,7 @@ extension SSHConnectionView {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.accentColor.opacity(0.2))
+                        .background((sheetThemeColors?.accentColor ?? .accentColor).opacity(0.2))
                         .clipShape(Capsule())
                     }
                 }
@@ -4136,7 +4158,7 @@ extension SSHConnectionView {
                         .id("folder:\(subfolder.id)")
                         .listRowBackground(
                             isItemHighlighted(.folder(subfolder), in: folder)
-                            ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground
+                            ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                         )
                     }
                 }
@@ -4185,7 +4207,7 @@ extension SSHConnectionView {
                             .id("profile:\(profile.id.uuidString)")
                             .listRowBackground(
                                 isItemHighlighted(.profile(profile), in: folder)
-                                ? Color.accentColor.opacity(0.15) : sheetThemeColors?.rowBackground
+                                ? (sheetThemeColors?.accentColor ?? .accentColor).opacity(0.15) : sheetThemeColors?.rowBackground
                             )
                     }
                 }

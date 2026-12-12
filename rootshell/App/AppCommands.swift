@@ -36,6 +36,9 @@ private struct OpensFloatingPanesKey: FocusedValueKey {
 }
 
 extension FocusedValues {
+    @Entry var canToggleSplitZoom: Bool?
+    @Entry var canFloatOrDockPane: Bool?
+
     var canChoosePaneToSwap: Bool? {
         get { self[CanChoosePaneToSwapKey.self] }
         set { self[CanChoosePaneToSwapKey.self] = newValue }
@@ -124,10 +127,42 @@ final class MenuShortcutState: ObservableObject {
                     #if targetEnvironment(macCatalyst)
                     self?.refreshRemoteScreenForwarding()
                     #endif
-                    self?.refreshSaveChordRelease()
+                    self?.refreshFocusedSceneShortcuts()
                 }
             }
         }
+    }
+
+    enum PaneShortcutPolicy {
+        case standard
+        /// A focused web page: terminal-only chords (scrolling, clear, copy
+        /// and paste) go to the page instead of the menu.
+        case releaseTerminalOnly
+    }
+
+    private var terminalReleasingPanes: [ObjectIdentifier: WeakPane] = [:]
+    private(set) var releasesTerminalChords = false
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    private(set) var releasesSystemCloseShortcut = false
+    #endif
+
+    static let terminalOnlyActions: Set<KeybindAction> = [
+        .scroll_page_up, .scroll_page_down, .scroll_to_top, .scroll_to_bottom, .clear_screen, .reset_terminal,
+        .select_all, .copy_to_clipboard, .paste_from_clipboard, .toggle_compose, .toggle_mouse_capture,
+        .cycle_input_source,
+    ]
+
+    func setPaneShortcutPolicy(_ policy: PaneShortcutPolicy, for pane: UIView) {
+        terminalReleasingPanes[ObjectIdentifier(pane)] = policy == .releaseTerminalOnly ? WeakPane(view: pane) : nil
+        refreshTerminalChordRelease()
+    }
+
+    private func refreshTerminalChordRelease() {
+        terminalReleasingPanes = terminalReleasingPanes.filter { $0.value.view != nil }
+        let releases = hasFocusedOwner(terminalReleasingPanes)
+        guard releases != releasesTerminalChords else { return }
+        releasesTerminalChords = releases
+        rebuildShortcuts()
     }
 
     /// Focused in-app file editors, one per window at most. Weak, so a torn-down editor never pins one.
@@ -155,16 +190,24 @@ final class MenuShortcutState: ObservableObject {
         input == saveChordInput && modifiers == saveChordModifiers
     }
 
-    /// Re-run when the focused scene changes. iPadOS keeps a key window per scene, so
-    /// the focused scene comes from WindowFocusRegistry, as command routing does.
-    func refreshSaveChordRelease() {
-        saveChordOwners = saveChordOwners.filter { $0.value.view != nil }
+    func refreshFocusedSceneShortcuts() {
+        refreshSaveChordRelease()
+        refreshTerminalChordRelease()
+    }
+
+    /// iPadOS keeps a key window per scene. Follow the same scene as command routing.
+    private func hasFocusedOwner(_ owners: [ObjectIdentifier: WeakPane]) -> Bool {
         let activeScene = WindowFocusRegistry.shared.activeSceneSessionId()
-        let releases = saveChordOwners.values.contains { owner in
+        return owners.values.contains { owner in
             guard let window = owner.view?.window else { return false }
             guard let activeScene else { return window.isKeyWindow }
             return window.windowScene?.session.persistentIdentifier == activeScene
         }
+    }
+
+    private func refreshSaveChordRelease() {
+        saveChordOwners = saveChordOwners.filter { $0.value.view != nil }
+        let releases = hasFocusedOwner(saveChordOwners)
         guard releases != releasesSaveChord else { return }
         releasesSaveChord = releases
         rebuildShortcuts()
@@ -263,7 +306,7 @@ final class MenuShortcutState: ObservableObject {
     func beginRecordingCapture() {
         recordingCaptureCount += 1
         if recordingCaptureCount == 1 {
-            shortcuts = [:]
+            rebuildShortcuts()
         }
     }
 
@@ -276,6 +319,20 @@ final class MenuShortcutState: ObservableObject {
     }
 
     private func rebuildShortcuts() {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if #available(iOS 26.0, *) {
+            // File > Close is a UIKit command. Release its fixed ⌘W while
+            // a browser is focused if another binding needs that chord.
+            let trigger = KeyTrigger(key: .w, modifiers: .command)
+            let release = isRecordingCapture || (releasesTerminalChords &&
+                (KeybindManager.shared.action(for: trigger) != .close_tab ||
+                 KeybindManager.shared.isSequencePrefix(trigger)))
+            if release != releasesSystemCloseShortcut {
+                releasesSystemCloseShortcut = release
+                UIMenuSystem.main.setNeedsRebuild()
+            }
+        }
+        #endif
         guard recordingCaptureCount == 0 else {
             shortcuts = [:]
             return
@@ -298,6 +355,9 @@ final class MenuShortcutState: ObservableObject {
                 continue
             }
             if reservesForEditorSave(input: firstTrigger.uiKeyInput, modifiers: firstTrigger.uiModifierFlags) {
+                continue
+            }
+            if releasesTerminalChords, Self.terminalOnlyActions.contains(binding.action) {
                 continue
             }
 
@@ -382,6 +442,21 @@ struct FileCommands: Commands {
                 )
             }
             .modifier(DynamicShortcut(action: .new_window, shortcuts: shortcutState.shortcuts))
+
+            Button("New Browser Tab") {
+                UIApplication.shared.sendMenuAction(#selector(UIApplication.menuNewBrowserTab(_:)), from: nil)
+            }
+            .modifier(DynamicShortcut(action: .new_browser, shortcuts: shortcutState.shortcuts))
+
+            Button("New Private Browser Tab") {
+                UIApplication.shared.sendMenuAction(#selector(UIApplication.menuNewPrivateBrowserTab(_:)), from: nil)
+            }
+            .modifier(DynamicShortcut(action: .new_private_browser, shortcuts: shortcutState.shortcuts))
+
+            Button("New Floating Browser") {
+                UIApplication.shared.sendMenuAction(#selector(UIApplication.menuNewFloatingBrowser(_:)), from: nil)
+            }
+            .modifier(DynamicShortcut(action: .new_floating_browser, shortcuts: shortcutState.shortcuts))
 
             Button("Duplicate Focused Tab") {
                 UIApplication.shared.sendMenuAction(
@@ -626,6 +701,8 @@ struct AppViewCommands: Commands {
 
 struct TerminalCommands: Commands {
     @ObservedObject var shortcutState: MenuShortcutState
+    @FocusedValue(\.canToggleSplitZoom) private var canToggleSplitZoom
+    @FocusedValue(\.canFloatOrDockPane) private var canFloatOrDockPane
     @FocusedValue(\.canChoosePaneToZoom) private var canChoosePaneToZoom
     @FocusedValue(\.canChoosePaneToSwap) private var canChoosePaneToSwap
     @FocusedValue(\.holdsFloatingPanes) private var holdsFloatingPanes
@@ -698,6 +775,7 @@ struct TerminalCommands: Commands {
                 )
             }
             .modifier(DynamicShortcut(action: .toggle_split_zoom, shortcuts: shortcutState.shortcuts))
+            .disabled(canToggleSplitZoom == false)
 
             Button("Equalize Splits") {
                 UIApplication.shared.sendMenuAction(
@@ -733,6 +811,7 @@ struct TerminalCommands: Commands {
                     UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuFloatPane(_:)))
                 }
                 .modifier(DynamicShortcut(action: .toggle_floating_pane, shortcuts: shortcutState.shortcuts))
+                .disabled(canFloatOrDockPane != true)
                 Button("Minimize or Show Floating Pane") {
                     UIApplication.shared.sendMenuAction(#selector(Ghostty.TerminalView.menuToggleFloatingPaneMinimized(_:)))
                 }

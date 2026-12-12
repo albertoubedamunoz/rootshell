@@ -124,7 +124,7 @@ final class KeybindCommandGenerator: ObservableObject {
         #endif
         switch binding.action {
         // App actions need UIKeyCommands to trigger
-        case .toggle_visor, .new_local_shell, .new_tab, .new_window, .close_tab, .duplicate_ssh_tab,
+        case .toggle_visor, .new_local_shell, .new_tab, .new_window, .close_tab, .reopen_closed_tab, .duplicate_ssh_tab,
              .previous_tab, .next_tab, .select_tab_1, .select_tab_2, .select_tab_3,
              .select_tab_4, .select_tab_5, .select_tab_6, .select_tab_7, .select_tab_8,
              .select_tab_9, .split_right, .split_down, .navigate_split_left,
@@ -153,6 +153,12 @@ final class KeybindCommandGenerator: ObservableObject {
         // Send data actions need UIKeyCommands to intercept before system
         case .send_text, .send_esc, .send_csi:
             return true
+
+        // New pages from anywhere; the page chords belong to a focused browser pane.
+        case .new_browser, .new_private_browser, .new_floating_browser:
+            return true
+        case .browser_focus_address, .browser_reload, .browser_back, .browser_forward:
+            return false
 
         // Control characters don't need UIKeyCommands
         case .ctrl_a, .ctrl_b, .ctrl_c, .ctrl_d, .ctrl_e, .ctrl_f, .ctrl_g,

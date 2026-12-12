@@ -148,6 +148,7 @@
 		47AC7E57000000000000F7AC /* rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F7BC /* rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift */; };
 		47AC7E57000000000000F7AD /* rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F7BD /* rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift */; };
 		47AC7E57000000000000F8A1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F8B1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift */; };
+		47AC7E57000000000000F9A1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000F9B1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift */; };
 		47AE8FBE2F4BBBAA0032A651 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 47AE8FBD2F4BBBAA0032A651 /* Localizable.xcstrings */; };
 		47AEC0010000000000000001 /* rootshell/Core/Persistence/LocalMultiplexerAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AEC0010000000000000010 /* rootshell/Core/Persistence/LocalMultiplexerAttachment.swift */; };
 		47AEC0010000000000000002 /* rootshell/Core/Persistence/LocalMultiplexerAttachment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AEC0010000000000000010 /* rootshell/Core/Persistence/LocalMultiplexerAttachment.swift */; };
@@ -250,6 +251,7 @@
 		47D001270000000000000001 /* rootshell/UI/Shell/DuoFrontDisplayMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47D001270000000000000011 /* rootshell/UI/Shell/DuoFrontDisplayMode.swift */; };
 		47D001270000000000000002 /* rootshell/UI/Shell/DuoWorkspaceLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47D001270000000000000012 /* rootshell/UI/Shell/DuoWorkspaceLayout.swift */; };
 		47D001270000000000000003 /* rootshell/UI/Keyboard/TerminalKeyboardGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47D001270000000000000013 /* rootshell/UI/Keyboard/TerminalKeyboardGeometry.swift */; };
+		47D007970000000000000003 /* rootshell/UI/Keyboard/TerminalKeyRepeatManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47D007970000000000000013 /* rootshell/UI/Keyboard/TerminalKeyRepeatManager.swift */; };
 		47D8B28B2ECAC24B00CA99EC /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 47D8B28A2ECAC24B00CA99EC /* libc++.tbd */; };
 		47D8B2A12ECB90D100CA99EC /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 47D8B2A02ECB90D100CA99EC /* Metal.framework */; };
 		47ED19994CFF9EF35029B687 /* TrzszSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 47TSSH0112FC00000AABB0001 /* TrzszSSH */; };
@@ -296,6 +298,12 @@
 		47WASM00000000000000003 /* Wasm in Resources */ = {isa = PBXBuildFile; fileRef = 47WASM00000000000000001 /* Wasm */; platformFilters = (ios, xros, ); };
 		47XZ00012F6A0000AA000001 /* xz_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47XZPKG12FF00000AABB0001 /* xz_ios */; };
 		49A64D82640818B24D1124DF /* RFBTransport in Frameworks */ = {isa = PBXBuildFile; productRef = 47564E4300000000000000B2 /* RFBTransport */; };
+		4B5A0C1E000000000000A01 /* rootshell/Core/Networking/IPAddressClass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B01 /* rootshell/Core/Networking/IPAddressClass.swift */; };
+		4B5A0C1E000000000000A02 /* rootshell/Core/Networking/HostRuleMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */; };
+		4B5A0C1E000000000000A03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */; };
+		4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */; };
+		4B5A0C1E000000000000A05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */; };
+		4B5A0C1E000000000000A06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B5A0C1E000000000000B06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift */; };
 		4E8C080100000000000000A1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */; };
 		4E8C080100000000000000A2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift */; };
 		4E8C080100000000000000A3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */; };
@@ -330,6 +338,7 @@
 		634E1E48B09AF882843F1E3D /* SessionActivityWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 47LA00022F360000AABB0002 /* SessionActivityWidgetExtension.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		662CF0D376DF52830CF03170 /* HelixKit in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47HLX0012FD00000AABB0001 /* HelixKit */; };
 		6732145A59984DB4A3E5F3DD /* joe in CopyFiles */ = {isa = PBXBuildFile; fileRef = 992A6D1173F54B70A4EDBA3E /* joe */; platformFilters = (ios, xros, ); };
+		6D9C9E0DD34BCFA9DA3B41AA /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */; };
 		6F56BECFE9E124072519705C /* joe in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47JOE0012FA00000AABB0001 /* joe */; settings = {ATTRIBUTES = (Weak, ); }; };
 		7F940B9B20177E5C2E69B243 /* AppIconRadicalMonoDark.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A100052F9D0BCD009B5D30 /* AppIconRadicalMonoDark.icon */; };
 		827CBEA17215FD6C0884854B /* libarchive_ios in Frameworks */ = {isa = PBXBuildFile; platformFilters = (ios, xros, ); productRef = 47LAR0012FF20000AABB0001 /* libarchive_ios */; };
@@ -725,6 +734,7 @@
 		47AC7E57000000000000F7BC /* rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Effects/Weather/Data/OpenMeteoClient.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000F7BD /* rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Effects/Weather/Data/AccuWeatherClient.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000F8B1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/HostTrust/SSHFPRecord.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E57000000000000F9B1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift; sourceTree = SOURCE_ROOT; };
 		47AE8FBD2F4BBBAA0032A651 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		47AEC0010000000000000010 /* rootshell/Core/Persistence/LocalMultiplexerAttachment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Persistence/LocalMultiplexerAttachment.swift; sourceTree = SOURCE_ROOT; };
 		47AEC0010000000000000011 /* rootshell-helper/Sources/LocalMultiplexerRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "rootshell-helper/Sources/LocalMultiplexerRecovery.swift"; sourceTree = SOURCE_ROOT; };
@@ -786,6 +796,7 @@
 		47D001270000000000000011 /* rootshell/UI/Shell/DuoFrontDisplayMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Shell/DuoFrontDisplayMode.swift; sourceTree = SOURCE_ROOT; };
 		47D001270000000000000012 /* rootshell/UI/Shell/DuoWorkspaceLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Shell/DuoWorkspaceLayout.swift; sourceTree = SOURCE_ROOT; };
 		47D001270000000000000013 /* rootshell/UI/Keyboard/TerminalKeyboardGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/TerminalKeyboardGeometry.swift; sourceTree = SOURCE_ROOT; };
+		47D007970000000000000013 /* rootshell/UI/Keyboard/TerminalKeyRepeatManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/UI/Keyboard/TerminalKeyRepeatManager.swift; sourceTree = SOURCE_ROOT; };
 		47D8B2422ECAAE7F00CA99EC /* rootshell.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = rootshell.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		47D8B28A2ECAC24B00CA99EC /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
 		47D8B2A02ECB90D100CA99EC /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
@@ -805,6 +816,12 @@
 		47TINFO012F0000AABB000001 /* terminfo */ = {isa = PBXFileReference; lastKnownFileType = folder; name = terminfo; path = Resources/terminfo; sourceTree = "<group>"; };
 		47VPN0032F460000BBCC0003 /* VPNTunnelExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VPNTunnelExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		47WASM00000000000000001 /* Wasm */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Wasm; path = Resources/Wasm; sourceTree = "<group>"; };
+		4B5A0C1E000000000000B01 /* rootshell/Core/Networking/IPAddressClass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Networking/IPAddressClass.swift; sourceTree = SOURCE_ROOT; };
+		4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Networking/HostRuleMatcher.swift; sourceTree = SOURCE_ROOT; };
+		4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Blocking/HostBlocklist.swift; sourceTree = SOURCE_ROOT; };
+		4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/BrowserAddressInput.swift; sourceTree = SOURCE_ROOT; };
+		4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Network/BrowserProxyProbe.swift; sourceTree = SOURCE_ROOT; };
+		4B5A0C1E000000000000B06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift; sourceTree = SOURCE_ROOT; };
 		4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreWire.swift; sourceTree = SOURCE_ROOT; };
 		4E8C080100000000000000B2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreProtocol.swift; sourceTree = SOURCE_ROOT; };
 		4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift; sourceTree = SOURCE_ROOT; };
@@ -830,6 +847,7 @@
 		5245580000000000000000D3 /* rootshell/Features/Rex/Protocol/RexTar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/Protocol/RexTar.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D4 /* rootshell/Features/Rex/RexCopyCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexCopyCommand.swift; sourceTree = SOURCE_ROOT; };
 		5245580000000000000000D5 /* rootshell/Features/Rex/RexScreenPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexScreenPaths.swift; sourceTree = SOURCE_ROOT; };
+		6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift; sourceTree = SOURCE_ROOT; };
 		992A6D1173F54B70A4EDBA3E /* joe */ = {isa = PBXFileReference; lastKnownFileType = folder; name = joe; path = Resources/joe; sourceTree = "<group>"; };
 		DD1249A5776E91521A4BEA8A /* rootshell.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = rootshell.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F210A5E10000000000000002 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/TSSH/Transport/TSSHResizeController.swift; sourceTree = SOURCE_ROOT; };
@@ -1416,6 +1434,7 @@
 			isa = PBXGroup;
 			children = (
 				47D001270000000000000013 /* rootshell/UI/Keyboard/TerminalKeyboardGeometry.swift */,
+				47D007970000000000000013 /* rootshell/UI/Keyboard/TerminalKeyRepeatManager.swift */,
 				47D001270000000000000012 /* rootshell/UI/Shell/DuoWorkspaceLayout.swift */,
 				47D001270000000000000011 /* rootshell/UI/Shell/DuoFrontDisplayMode.swift */,
 				47ABC10D2FF50000AABB000D /* rootshell-helper/Sources/PTYManagerImpl.m */,
@@ -1487,6 +1506,7 @@
 				47AC7E57000000000000E6B2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift */,
 				47AC7E57000000000000E6B3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift */,
 				47AC7E57000000000000F8B1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift */,
+				47AC7E57000000000000F9B1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift */,
 				47AF04870000000000000B01 /* rootshell/Core/Terminal/PaneCloseConfirmationPolicy.swift */,
 				47AF06A10000000000000B01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift */,
 				47AF05A00000000000000B01 /* rootshell/Features/ProgramIdentity/ForegroundProgram.swift */,
@@ -1515,6 +1535,13 @@
 				47AF05740000000000000B02 /* rootshell/Core/Terminal/TerminalClipboardURLRequest.swift */,
 				47AF05880000000000000B01 /* rootshell/Features/Askpass/RemoteAskpassProtocol.swift */,
 				47AF05890000000000000B01 /* rootshell/Features/Cloud/SSO/AWSSSOPortalURL.swift */,
+				4B5A0C1E000000000000B01 /* rootshell/Core/Networking/IPAddressClass.swift */,
+				4B5A0C1E000000000000B02 /* rootshell/Core/Networking/HostRuleMatcher.swift */,
+				4B5A0C1E000000000000B03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift */,
+				4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */,
+				6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */,
+				4B5A0C1E000000000000B05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift */,
+				4B5A0C1E000000000000B06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift */,
 				47AF04960000000000000B01 /* rootshell/Core/Terminal/RemoteSessionBackgroundGracePolicy.swift */,
 				F210A5E10000000000000002 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift */,
 				F210A5E20000000000000002 /* rootshell/Core/Persistence/TerminalAlternateScreenSnapshot.swift */,
@@ -2519,6 +2546,7 @@
 				F210A5E30000000000000001 /* rootshell/Core/Persistence/TerminalRestorationSnapshot.swift in Sources */,
 				F210A5E10000000000000001 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift in Sources */,
 				47D001270000000000000003 /* rootshell/UI/Keyboard/TerminalKeyboardGeometry.swift in Sources */,
+				47D007970000000000000003 /* rootshell/UI/Keyboard/TerminalKeyRepeatManager.swift in Sources */,
 				47D001270000000000000002 /* rootshell/UI/Shell/DuoWorkspaceLayout.swift in Sources */,
 				47D001270000000000000001 /* rootshell/UI/Shell/DuoFrontDisplayMode.swift in Sources */,
 				47AF04750000000000000A02 /* rootshell/Features/Tmux/TmuxSplitEqualizer.swift in Sources */,
@@ -2591,6 +2619,7 @@
 				47AC7E57000000000000E6A2 /* rootshell/Features/SSH/Config/OpenSSHHostResolution.swift in Sources */,
 				47AC7E57000000000000E6A3 /* rootshell/Features/SSH/Config/OpenSSHConfigParser.swift in Sources */,
 				47AC7E57000000000000F8A1 /* rootshell/Features/SSH/HostTrust/SSHFPRecord.swift in Sources */,
+				47AC7E57000000000000F9A1 /* rootshell/Features/SSH/Agent/SSHAgentSignPurpose.swift in Sources */,
 				47AF04870000000000000A01 /* rootshell/Core/Terminal/PaneCloseConfirmationPolicy.swift in Sources */,
 				47AF06A10000000000000A01 /* rootshell/Core/Terminal/TerminalPaneMetadata.swift in Sources */,
 				47AF05A00000000000000A01 /* rootshell/Features/ProgramIdentity/ForegroundProgram.swift in Sources */,
@@ -2619,6 +2648,13 @@
 				47AF05740000000000000A02 /* rootshell/Core/Terminal/TerminalClipboardURLRequest.swift in Sources */,
 				47AF05880000000000000A01 /* rootshell/Features/Askpass/RemoteAskpassProtocol.swift in Sources */,
 				47AF05890000000000000A01 /* rootshell/Features/Cloud/SSO/AWSSSOPortalURL.swift in Sources */,
+				4B5A0C1E000000000000A01 /* rootshell/Core/Networking/IPAddressClass.swift in Sources */,
+				4B5A0C1E000000000000A02 /* rootshell/Core/Networking/HostRuleMatcher.swift in Sources */,
+				4B5A0C1E000000000000A03 /* rootshell/Features/Browser/Blocking/HostBlocklist.swift in Sources */,
+				4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */,
+				6D9C9E0DD34BCFA9DA3B41AA /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift in Sources */,
+				4B5A0C1E000000000000A05 /* rootshell/Features/Browser/Network/BrowserProxyProbe.swift in Sources */,
+				4B5A0C1E000000000000A06 /* rootshell/Features/Browser/Persistence/BrowserFaviconCache.swift in Sources */,
 				47AF04960000000000000A01 /* rootshell/Core/Terminal/RemoteSessionBackgroundGracePolicy.swift in Sources */,
 				47AF04960000000000000A02 /* rootshell/Core/Terminal/BackgroundExecutionPolicy.swift in Sources */,
 				47AF04850000000000000A01 /* rootshell/Core/Terminal/TerminalScrollbarAvailabilityPolicy.swift in Sources */,
@@ -7362,7 +7398,7 @@
 			repositoryURL = "https://github.com/kitknox/ghosttykit-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.2.36;
+				version = 0.2.38;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

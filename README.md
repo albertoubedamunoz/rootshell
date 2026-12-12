@@ -74,6 +74,7 @@ brew install --cask rootshell
 - **Custom Themes** - Create your own themes with a full color picker, duplicate built-in themes, or import Ghostty theme files. Theme-aware UI tints the entire app
 - **Day/Night Themes** - Automatic theme switching based on sunrise/sunset at your location
 - **Tabs & Splits** - Resizable split windows within tabs with session persistence
+- **Browser Panes** - Float a page over a tmux, Rex, herdr, or herdr-core window or split it beside the terminal layout. The browser stays on this device and closes with the window. Other clients may see the terminal resize, but they see no browser or placeholder pane
 - **Tab Bar Position** - Put any horizontal tab style at the top or below the terminal, above the keyboard or toolbar when it is visible
 - **Rounded Panes** - Optional style that draws panes, splits, and docked sidebars as separate rounded cards with lit edges and gaps between them; integrated tabs join the card and show progress
 - **Program Icons** - Tabs and the sidebar show the logo of the program in the focused pane: shells (bash, zsh, fish, Nushell, Elvish, xonsh), editors (Vim, Neovim, Helix, Emacs), monitors (htop, btop), and tools such as Git, Python, Ruby, Node.js, Cargo, Deno, Homebrew, and tmux, with category icons for everything else. Automatic in macOS local shells, Rex, and tmux and herdr control mode; elsewhere, source the [bash/zsh](scripts/shell-integration-demo.sh) or [fish](scripts/shell-integration-demo.fish) shell integration demo
@@ -121,6 +122,7 @@ See the [herdr control mode guide](docs/herdr-control-mode.md) for setup, the fo
 - **Typing Prediction & Offline Recovery** - Local echo on remote Rex servers reduces perceived latency. Reconnecting panes accept typing while offline and deliver queued keystrokes to the original pane in order when the connection returns; over tssh, panes show the roaming banner and wait out longer outages
 - **File Transfers & Path Tools** - Drag, drop, or paste files, images, and folders into a Rex pane to upload them and insert the remote path (local Mac servers reuse readable paths directly). Browse the remote program's folder with **Insert → Path**, preview paths shown in a pane with Quick Look, and transfer files or directories (`-r`) between the local shell and a connected Rex server using `rex cp` (for example, `rex cp report.pdf :docs/` or `rex cp :docs/report.pdf .`)
 - **Remote Control & Server Actions** - Optionally enable Remote Control (off by default in Settings → Connections → Multiplexers) so `rex open` can open server files, URLs, or forwarded localhost sign-in pages (over SSH) on your device and `rex do` can split, close, or move panes and tabs. Run server-defined actions from **Run Rex Action** in the tab menu, including text prompts and searchable pickers
+- **[Scriptable Browser Panes](docs/rex-browser.md)** - With Remote Control enabled, open a private web preview beside a Rex terminal or in a floating pane, then use `rex do` or Lua to navigate, reload, focus, or close it
 - **Agent Status & Connection Info** - Coding agent badges restore on attach and update live in Rex panes. Connection Info reports the Rex server version, connection state, working directory, active sizing client, and SSH or tssh gateway details
 
 ### Visual Effects
@@ -206,10 +208,14 @@ To start capturing:
 
 ### YubiKey & FIDO2
 - **YubiKey PIV** - SSH authentication with hardware-bound private keys via NFC or USB-C. Lightning is not enabled because Yubico has not provided MFi approval. Supports RSA, ECDSA, and Ed25519 (firmware 5.7+) with key generation directly on device
-- **FIDO2 Security Keys** - Any FIDO2-compatible key (YubiKey 5, SoloKeys, etc.) for touch-to-sign SSH authentication using `webauthn-sk-ecdsa-sha2-nistp256@openssh.com`
+- **FIDO2 Security Key (iPhone, iPad, and Mac Catalyst)** - Apple Authentication Services handles compatible external keys using WebAuthn ECDSA P-256. The credential reference defaults to encrypted device backups. Choose **Sync with iCloud** to use the same physical key on another device, or **This Device Only** to exclude the reference from backups. Enable **Require PIN or Biometrics** for mandatory user verification.
+- **Native OpenSSH Security Key (iPhone NFC or Mac Standalone USB)** - Create or import resident `ssh:` credentials directly on a CTAP2 key. New hardware credentials default to Ed25519-SK. Select P-256-SK for older hardware or P-384-SK when both the key and server support it. rootshell always uses the selected algorithm. Creation requires resident storage and `credProtect`, discovery requires credential management, and each signature requires user verification. Save the reference separately on each device. Use **FIDO2 Security Key** on iPad.
 - **Key Import** - Import existing SSH private keys to YubiKey PIV slots with optional keychain deletion
-- **Smart PIN Caching** - Wired connections cache for the session; NFC connections cache across taps with session batching for multi-tab signing
-- **iCloud Sync** - YubiKey references and FIDO2 credential metadata sync across devices; private keys never leave hardware
+- **YubiKey PIV PIN Caching** - Wired connections cache for the session. NFC connections cache across taps with session batching for multi-tab signing. Native FIDO2 requests never cache or automatically retry a PIN.
+
+To require user verification on the server, prefix the security key's line in `authorized_keys` with `verify-required `. If Apple reports a domain association error for `beta.rootshell.com`, check connectivity and retry later. Resetting the security key will not fix the association. Native OpenSSH credentials are separate from Apple WebAuthn credentials and need their own public key on the server.
+
+P-256, P-384, and Ed25519 are classical algorithms. For post-quantum authentication, choose a compatible ML-DSA hybrid under **Generate New Key**. Hybrid key exchange protects the session independently of the authentication key. See [NIST's post-quantum transition guidance](https://csrc.nist.gov/pubs/ir/8547/final).
 
 ### Rootshell Roam
 - **Mosh-Compatible Protocol** - Native [mosh](https://mosh.org)-compatible implementation built entirely in Swift with SSP (State Synchronization Protocol) support. Works with any standard mosh-server installation

@@ -186,7 +186,7 @@ final class TerminalSessionController {
         case .ssh, .kubernetes, .console, .ec2Console, .mosh, .trzsz:
             assertionFailure("Direct session was not started by TerminalSessionController")
             return true
-        case .vnc, .kvm:
+        case .vnc, .kvm, .browser:
             // Remote-screen panes are not terminal sessions; VNCPaneView owns its own
             // VNCSession. A terminal surface should never carry this config.
             return false
@@ -475,7 +475,13 @@ final class TerminalSessionController {
         let recovery = host.terminalLocalMultiplexerRecovery
         let shellOverride = host.terminalPendingLocalShellCommand
         host.terminalPendingLocalShellCommand = nil
-        let shell = shellOverride ?? LocalShellSettings.command
+        let shell: String?
+        if shellOverride == nil, recovery == nil, host.terminalRestorationState == .connectingFromRestore,
+           SettingsStore.shared.value(Settings.SessionRestore.localShellHistory) {
+            shell = LocalShellHistory.restoredShell(host.terminalUUID, fallback: LocalShellSettings.command)
+        } else {
+            shell = shellOverride ?? LocalShellSettings.command
+        }
         Ghostty.logger.info("Creating Catalyst shell session: \(surfaceSize.cols)x\(surfaceSize.rows), cwd=\(workingDirectory ?? "nil"), shell=\(shell ?? "login")")
 
         CatalystLocalShellSession.create(
@@ -997,7 +1003,7 @@ final class TerminalSessionController {
             host.terminalWireAgentForwardingApprovals(on: trzszSession)
             return trzszSession
 
-        case .local, .shellLaunchedSSH, .shellLaunchedMosh, .shellLaunchedTrzsz, .trzszTransfer, .vnc, .kvm:
+        case .local, .shellLaunchedSSH, .shellLaunchedMosh, .shellLaunchedTrzsz, .trzszTransfer, .vnc, .kvm, .browser:
             throw ReconnectionError.unsupportedSessionType
         }
     }
