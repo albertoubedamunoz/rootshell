@@ -132,6 +132,7 @@ struct MainView: View {
     @State var toolbarSettingsSurface: ToolbarPreviewSurface?
     @State var settingsDestination: SettingsDestination?
     @State var showConnectionSidebar = false
+    @State var connectionSectionRequest: ConnectionSectionRequest?
     @State var connectionSidebarInitialTab: ConnectionSidebarTab = .lastUsed
     @State var showPasswordPromptSheet = false
     @State var passwordPromptProfile: ConnectionProfile?
@@ -376,6 +377,10 @@ struct MainView: View {
     @State var clipboardManagerKeyboardMode = false
 
     // Vertical tab sidebar state (toggled by the tab-switcher button/shortcut)
+    @State var didInitializeTabSidebar = false
+    // The floating switcher shares showingTabSwitcher but must never overwrite
+    // the window's docked layout during compact width or full-screen VNC.
+    @State var dockedTabSidebarVisible: Bool?
     @State var showingTabSwitcher = false
     @State var tabSidebarCollapsedGateways: Set<UUID> = TabSidebarCollapseStore.load()
     /// When pinned, the sidebar renders as a docked left column that shrinks
