@@ -20,7 +20,7 @@ struct SettingsAppearanceSection: View {
     @ViewBuilder
     private var windowSettingsSecondaryLabel: some View {
         Text(tabBarHidden ? String(localized: "Tab Bar Hidden", comment: "Window settings: tab bar status") : String(localized: "Tab Bar Visible", comment: "Window settings: tab bar status"))
-            .foregroundColor(.secondary)
+            .themedForeground(.secondary)
             .font(.subheadline)
     }
 
@@ -35,7 +35,7 @@ struct SettingsAppearanceSection: View {
                             SettingPinTag(Settings.Theme.appIconVariant.erased)
                             Spacer()
                             Text(iconManager.selectedVariant.displayName)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                                 .font(.subheadline)
                             Image(iconManager.selectedVariant.previewAssetName)
                                 .resizable()
@@ -56,7 +56,7 @@ struct SettingsAppearanceSection: View {
                                 SettingPinTag(group: .theme)
                             }
                             Text(themeManager.currentTheme)
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                                 .font(.subheadline)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
@@ -82,7 +82,7 @@ struct SettingsAppearanceSection: View {
                         Text(PaletteManager.shared.paletteGenerateEnabled
                             ? String(localized: "Harmonious", comment: "Palette status: generated palette active")
                             : String(localized: "Standard", comment: "Palette status: default palette"))
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .font(.subheadline)
                     }
                 }
@@ -96,7 +96,7 @@ struct SettingsAppearanceSection: View {
                         SettingPinTag(group: .font)
                         Spacer()
                         Text("\(fontManager.currentFontFamilyDisplayName) - \(Int(fontManager.currentFontSize))pt")
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .font(.subheadline)
                             .lineLimit(1)
                     }
@@ -111,7 +111,7 @@ struct SettingsAppearanceSection: View {
                         SettingPinTag(group: .cursor)
                         Spacer()
                         Text(CursorManager.shared.cursorStyle.displayName)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .font(.subheadline)
                     }
                 }
@@ -125,7 +125,7 @@ struct SettingsAppearanceSection: View {
                         SettingPinTag(group: .theme)
                         Spacer()
                         Text(appearanceManager.currentAppearanceMode.displayName)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .font(.subheadline)
                     }
                 }
@@ -139,7 +139,7 @@ struct SettingsAppearanceSection: View {
                         SettingPinTag(group: .shaders)
                         Spacer()
                         Text(effectManager.activeEffect?.displayName ?? String(localized: "None", comment: "Background effect: no effect active"))
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .font(.subheadline)
                     }
                 }
@@ -153,7 +153,7 @@ struct SettingsAppearanceSection: View {
                         SettingPinTag(Settings.Shaders.tabCloseEffect.erased)
                         Spacer()
                         Text(tabCloseEffect.title)
-                            .foregroundStyle(.secondary)
+                            .themedForeground(.secondary)
                             .font(.subheadline)
                     }
                 }
@@ -168,11 +168,11 @@ struct SettingsAppearanceSection: View {
                         Spacer()
                         if ShaderManager.shared.enabledShaderCount == 0 {
                             Text("None")
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                                 .font(.subheadline)
                         } else {
                             Text("\(ShaderManager.shared.enabledShaderCount) active")
-                                .foregroundColor(.secondary)
+                                .themedForeground(.secondary)
                                 .font(.subheadline)
                         }
                     }
@@ -187,7 +187,7 @@ struct SettingsAppearanceSection: View {
                         SettingPinTag(group: .transparency)
                         Spacer()
                         Text(transparencyManager.backgroundOpacity, format: .wholePercent)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .font(.subheadline)
                     }
                 }
@@ -213,7 +213,7 @@ struct SettingsAppearanceSection: View {
                         SettingPinTag(group: .power)
                         Spacer()
                         Text(PowerManager.shared.tier.displayName)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .font(.subheadline)
                     }
                 }
@@ -228,7 +228,7 @@ struct SettingsAppearanceSection: View {
                         SettingPinTag(group: .visor)
                         Spacer()
                         Text(VisorSettings.shared.enabled ? "On" : "Off")
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                             .font(.subheadline)
                     }
                 }
@@ -276,6 +276,7 @@ struct SettingsTerminalSection: View {
     #else
     @Setting(Settings.Gestures.scrollMode) private var scrollModeEnabled
     @Setting(Settings.Gestures.twoFingerLongPressDuration) private var twoFingerLongPressDuration
+    @Setting(Settings.Gestures.trackpadCursorScrollStripWidth) private var trackpadCursorScrollStripWidth
     #endif
 
     private var spaceCursorSpeedValue: Binding<Double> {
@@ -609,6 +610,31 @@ struct SettingsTerminalSection: View {
                 .themedRow()
 
                 Text("Two-finger long press opens the new connection sheet. Increase the duration to avoid accidental triggers, or turn it off.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .themedRow()
+
+                Picker(selection: Binding(
+                    get: { trackpadCursorScrollStripWidth },
+                    set: { newValue in
+                        trackpadCursorScrollStripWidth = newValue
+                        NotificationCenter.default.post(name: .touchModeChanged, object: nil)
+                    }
+                )) {
+                    ForEach(TrackpadCursorScrollStripSetting.options) { option in
+                        Text(option.label).tag(option.value)
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        SettingsIcon(systemName: "arrow.up.and.down")
+                        Text("Trackpad Scroll Strip")
+                    }
+                    .settingRow(Settings.Gestures.trackpadCursorScrollStripWidth)
+                }
+                .pickerStyle(.menu)
+                .themedRow()
+
+                Text("While the trackpad cursor is on, slide one finger along the right edge of the terminal to scroll. A faint band marks the strip.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .themedRow()

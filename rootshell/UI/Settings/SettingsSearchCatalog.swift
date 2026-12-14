@@ -115,6 +115,11 @@ private enum SearchBuild {
     #else
     static let hasActivityKit = false
     #endif
+    #if canImport(Merry) && !CHINA_BUILD && !targetEnvironment(macCatalyst)
+    static let hasMerry = true
+    #else
+    static let hasMerry = false
+    #endif
     static var hasBrightnessBoost: Bool {
         if #available(iOS 26.0, macOS 26.0, *) { return true }
         return false
@@ -145,7 +150,7 @@ extension SettingsSearchDestination {
                  keywords: ["colors", "terminal theme", "day", "night", "light", "dark", "match system"])
         case .font:
             Meta(section: .appearance, title: String(localized: "Font"), systemImage: "textformat",
-                 keywords: ["typeface", "size", "ligatures"])
+                 keywords: ["typeface", "size", "ligatures", "smoothing", "blending"])
         case .cursor:
             Meta(section: .appearance, title: String(localized: "Cursor"), systemImage: "character.cursor.ibeam",
                  keywords: ["beam", "block", "underline"])
@@ -154,7 +159,7 @@ extension SettingsSearchDestination {
                  keywords: ["light", "dark", "system"])
         case .palette:
             Meta(section: .appearance, title: String(localized: "Colors"), systemImage: "swatchpalette",
-                 keywords: ["palette", "harmonious", "256", "generate", "colors"])
+                 keywords: ["palette", "harmonious", "256", "generate", "colors", "contrast", "readability"])
         case .tabCloseEffects:
             Meta(section: .appearance, title: String(localized: "Tab Close Effects"), systemImage: "sparkles.rectangle.stack",
                  keywords: ["close", "animation", "black hole", "shatter", "glass", "slime", "goo", "drip", "melt",
@@ -393,7 +398,7 @@ extension SettingsSearchDestination {
                  keywords: ["redact", "privacy", "pii", "mask", "hide", "email", "name", "screenshot", "recording", "sensitive"])
         case .acknowledgements:
             Meta(section: .about, title: String(localized: "Acknowledgements"), systemImage: "doc.text",
-                 keywords: ["licenses", "credits"])
+                 keywords: ["licenses", "credits"] + (SearchBuild.hasMerry ? ["merry", "locez"] : []))
         case .openSSHImport:
             Meta(section: .general, title: String(localized: "Import from OpenSSH"), systemImage: "key.horizontal",
                  keywords: ["ssh config", "ssh_config", "import", "migrate", ".ssh", "identityfile", "openssh", "hosts"])
@@ -746,8 +751,16 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["thickness", "height", "size adjustments"]),
 
             // MARK: Font
+            row("font-thicken", String(localized: "Font Smoothing"), in: .font,
+                keywords: ["thicken", "smoothing", "weight", "antialiasing"]),
+            row("alpha-blending", String(localized: "Text Blending"), in: .font,
+                keywords: ["gamma", "native", "linear", "corrected", "alpha", "blending"]),
             row("font-size", String(localized: "Font Size"), in: .font,
                 keywords: ["size", "pt", "points"]),
+            row("font-weight", String(localized: "Font Weight"), in: .font,
+                keywords: ["weight", "variable font", "wght", "light", "bold", "thin", "heavier"]),
+            row("font-face", String(localized: "Font Face"), in: .font,
+                keywords: ["face", "style", "medium", "book", "light", "semibold", "heavier"]),
             row("font-cell-spacing", String(localized: "Cell Spacing"), in: .font,
                 keywords: ["width", "height", "line height", "letter spacing", "cell"]),
             row("font-ligatures", String(localized: "Enable Ligatures"), in: .font,
@@ -758,6 +771,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["custom font", "ttf", "otf", "install font"]),
 
             // MARK: Colors
+            row("improve-text-contrast", String(localized: "Improve Text Contrast"), in: .palette, icon: "textformat",
+                keywords: ["contrast", "readability", "legibility", "faint", "dim", "minimum contrast", "accessibility"]),
             row("palette-generate", String(localized: "Generate Palette"), in: .palette,
                 keywords: ["generate", "256", "ansi"]),
             row("palette-harmonious", String(localized: "Harmonious Mode"), in: .palette, icon: "circle.lefthalf.filled",
@@ -827,6 +842,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["mouse", "capture", "mouse reporting", "select text", "tmux", "vim", "touch"], available: !isCatalyst),
             row("two-finger-long-press", String(localized: "Two-Finger Long Press"), in: .terminal, icon: "hand.point.up.left",
                 keywords: ["gesture", "new connection", "duration", "long press"], available: !isCatalyst),
+            row("trackpad-cursor-scroll-strip", String(localized: "Trackpad Scroll Strip"), in: .terminal, icon: "arrow.up.and.down",
+                keywords: ["trackpad", "cursor", "mouse", "scroll", "edge", "one finger", "one handed", "wheel"], available: !isCatalyst),
 
             // MARK: Terminal › Tabs (inline)
             row("confirm-close-tab", String(localized: "Confirm Before Closing Tab"), in: .terminal, icon: "xmark.square",

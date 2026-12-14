@@ -191,6 +191,8 @@ struct ProfileEditorSheet: View {
     @State private var enableHerdrCore: Bool = false
     // The host's Rex server (in the same picker)
     @State private var enableRex: Bool = false
+    @State private var rexServerKind: RexServerKind = .rex
+    @State private var rexSessionJoinMode: RexSessionJoinMode = .server
 
     // Globals the multiplexer captions fall back to. Observed rather than read
     // directly so the captions refresh when Settings change; the values
@@ -838,7 +840,7 @@ struct ProfileEditorSheet: View {
                 } else if hasExistingPassword {
                     HStack {
                         Label("Password saved", systemImage: "checkmark.circle.fill")
-                            .foregroundColor(.green)
+                            .themedForeground(.green)
                         Spacer()
                         Button("Change") {
                             isChangingPassword = true
@@ -934,7 +936,7 @@ struct ProfileEditorSheet: View {
                 if let warning = trzszAdvancedWarning {
                     Text(warning)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .themedForeground(.red)
                 }
             }
             .themedRow()
@@ -989,7 +991,7 @@ struct ProfileEditorSheet: View {
                         if let key = sshKeyManager.findKey(id: overrideKeyID) {
                             Text(key.name).foregroundStyle(.secondary)
                         } else {
-                            Text("Key missing").foregroundStyle(.red)
+                            Text("Key missing").themedForeground(.red)
                         }
                     }
                     .themedRow()
@@ -1003,7 +1005,7 @@ struct ProfileEditorSheet: View {
                         if let key = sshKeyManager.findKey(id: entry.keyID) {
                             Text(key.name).foregroundStyle(.secondary)
                         } else {
-                            Text("Key missing").foregroundStyle(.red)
+                            Text("Key missing").themedForeground(.red)
                         }
                     }
                     .themedRow()
@@ -1186,7 +1188,7 @@ struct ProfileEditorSheet: View {
                 if gpgEligibleSSHKeys.isEmpty && gpgKeys.isEmpty {
                     HStack {
                         Image(systemName: "exclamationmark.triangle")
-                            .foregroundColor(.orange)
+                            .themedForeground(.orange)
                         Text("No keys available for GPG forwarding")
                             .font(.subheadline)
                             .foregroundColor(.secondary)
@@ -1465,13 +1467,15 @@ struct ProfileEditorSheet: View {
                                        herdrEnabled: enableHerdr, zmxEnabled: enableZmx,
                                        herdrMode: effectiveHerdrAutoMode,
                                        herdrCoreEnabled: enableHerdrCore && connectionProtocol != .mosh,
-                                       rexEnabled: enableRex && connectionProtocol != .mosh) },
+                                       rexEnabled: enableRex && connectionProtocol != .mosh,
+                                       rexServerKind: rexServerKind) },
             set: { sel in
                 enableTmux = sel.tmuxEnabled
                 enableHerdr = sel.herdrEnabled
                 enableZmx = sel.zmxEnabled
                 enableHerdrCore = sel.herdrCoreEnabled
                 enableRex = sel.rexEnabled
+                rexServerKind = sel == .rootplex ? .rootplex : .rex
                 if sel.tmuxEnabled { tmuxAutoMode = sel.mode }
                 if sel.herdrEnabled { herdrAutoMode = sel.herdrMode }
             }
@@ -1520,6 +1524,7 @@ struct ProfileEditorSheet: View {
                 }
                 if connectionProtocol != .mosh {
                     Text("herdr-core").tag(TmuxLaunchSelection.herdrCore)
+                    Text("rootplex").tag(TmuxLaunchSelection.rootplex)
                     Text("Rex").tag(TmuxLaunchSelection.rex)
                 }
                 Text("zmx").tag(TmuxLaunchSelection.zmx)
@@ -1558,12 +1563,8 @@ struct ProfileEditorSheet: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .themedRow()
-            } else if tmuxLaunchSelection.wrappedValue == .rex {
-                Text(multiplexerCaptionSessionName.isEmpty
-                     ? "Open the host's Rex server on connect and show the session last used"
-                     : "Open the host's Rex server on connect and attach to or create session \"\(multiplexerCaptionSessionName)\"")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+            } else if tmuxLaunchSelection.wrappedValue.rexEnabled {
+                RexSessionJoinPicker(mode: $rexSessionJoinMode, preferredName: multiplexerCaptionSessionName)
                     .themedRow()
             } else if tmuxLaunchSelection.wrappedValue == .herdrCore {
                 Text("List the terminals in herdr-core session \"\(multiplexerCaptionSessionName)\" on connect")
@@ -1644,7 +1645,7 @@ struct ProfileEditorSheet: View {
                 }
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .themedForeground(.orange)
             }
         }
         if keys.isEmpty {
@@ -1806,7 +1807,7 @@ struct ProfileEditorSheet: View {
         if let message, attemptedSave || immediate {
             Text(message)
                 .font(.caption)
-                .foregroundStyle(.red)
+                .themedForeground(.red)
         }
     }
 
@@ -2033,6 +2034,8 @@ struct ProfileEditorSheet: View {
             enableZmx = config.zmxAutoEnable
             enableHerdrCore = config.herdrCoreAutoEnable
             enableRex = config.rexAutoEnable
+            rexServerKind = config.rexServerKind ?? .rex
+            rexSessionJoinMode = config.rexSessionJoinMode ?? .server
 
             // Load launch command
             launchCommand = config.launchCommand ?? ""
@@ -2127,6 +2130,8 @@ struct ProfileEditorSheet: View {
             enableZmx = entry.zmxAutoEnable ?? false
             enableHerdrCore = entry.herdrCoreAutoEnable ?? false
             enableRex = entry.rexAutoEnable ?? false
+            rexServerKind = entry.rexServerKind ?? .rex
+            rexSessionJoinMode = entry.rexSessionJoinMode ?? .server
 
             // Launch command from history
             launchCommand = entry.launchCommand ?? ""
@@ -2278,6 +2283,8 @@ struct ProfileEditorSheet: View {
         finalConfig.zmxAutoEnable = enableZmx
         finalConfig.herdrCoreAutoEnable = enableHerdrCore && connectionProtocol != .mosh
         finalConfig.rexAutoEnable = enableRex && connectionProtocol != .mosh
+        finalConfig.rexServerKind = enableRex && connectionProtocol != .mosh ? rexServerKind : nil
+        finalConfig.rexSessionJoinMode = finalConfig.rexServerKind == nil ? nil : rexSessionJoinMode
 
         // TERM override. Empty (or malformed) means inherit the global default
         // rather than pinning a value that would silently fall back anyway.
@@ -2732,7 +2739,7 @@ private struct ProfileTerminalTypeEditor: View {
                     if let customWarning {
                         Label(customWarning, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .themedForeground(.orange)
                             .themedRow()
                     }
                 }
@@ -2802,7 +2809,7 @@ private struct ProfileMultiplexerSessionEditor: View {
     private var isHerdr: Bool { selection.herdrEnabled }
     private var isZmx: Bool { selection == .zmx }
     private var isHerdrCore: Bool { selection == .herdrCore }
-    private var isRex: Bool { selection == .rex }
+    private var isRex: Bool { selection.rexEnabled }
 
     private var trimmed: String {
         sessionName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2887,7 +2894,7 @@ private struct ProfileMultiplexerSessionEditor: View {
                     if let customWarning {
                         Label(customWarning, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .themedForeground(.orange)
                             .themedRow()
                     }
                 }

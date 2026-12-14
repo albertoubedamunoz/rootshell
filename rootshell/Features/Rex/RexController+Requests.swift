@@ -31,6 +31,7 @@ extension RexController {
             guard let reply = try? await channel.send("client.keymap", request).value(),
                   let self, self.generation == generation else { return }
             let result = RexKeymapResult(raw: reply.value)
+            if result.usesRootplexConfig { self.recognizeRootplex() }
             self.serverActions = result.actions.filter { $0.kind == "lua" }
             self.bindableServerActions = Set(result.actions.map(\.name))
             self.keymap = RexKeymap(bindings: result.bindings)
@@ -162,7 +163,7 @@ extension RexController {
             let (tab, _) = target(sessionID: request.sessionID, blockID: request.blockID)
             guard let tab, request.sessionID == nil || tab.rexSessionId == request.sessionID,
                   request.sessionID != nil || request.blockID != nil || tabsModel?.selectedTabID == tab.id else {
-                throw RexActionFailure.refused("Select a Rex window or specify its session or block")
+                throw RexActionFailure.refused("Select a server window or specify its session or block")
             }
             return try await performLocalPaneAction(localPane, request: request, in: tab)
         }
@@ -195,6 +196,47 @@ extension RexController {
         switch action {
         case .openURL:
             break
+        case .newSession:
+            try await createAndShowSession(label: nil)
+        case .newSessionOnHost:
+            showStatusTab()
+            choosingSessionHost = true
+        case .switchSession:
+            showStatusTab()
+        case .selectSession:
+            guard let id = request.argument("session_id", as: String.self), sessionList.ids.contains(id) else {
+                throw RexActionFailure.refused("session.select needs a session_id on this server")
+            }
+            try await selectSession(id, windowID: request.argument("window_id", as: String.self))
+        case .nextSession, .previousSession, .renameSession, .closeSession, .moveTabToNextSession, .moveTabToPreviousSession:
+            let tab = try requireTab()
+            guard let id = tab.rexSessionId, tab.id == tabsModel.selectedTabID else {
+                throw RexActionFailure.refused("Select a tab of this session first")
+            }
+            switch action {
+            case .renameSession, .closeSession:
+                showStatusTab()
+                if action == .renameSession { renameRequest = id } else { closeRequest = id }
+            case .nextSession, .previousSession:
+                if let next = sessionList.neighbor(of: id, forward: action == .nextSession, wrap: true) {
+                    try await selectSession(next)
+                }
+            default:
+                guard let next = sessionList.neighbor(of: id, forward: action == .moveTabToNextSession, wrap: false) else {
+                    throw RexActionFailure.refused("There is no session in that direction")
+                }
+                try await transferWindow(tab, to: next)
+            }
+        case .undoClose:
+            try await undoClose()
+        case .refreshSessions:
+            try await readSessions()
+        case .collapseSession, .expandSession, .collapseOthers:
+            let selected = tabsModel.selectedTab.flatMap { $0.rexGatewayUUID == gatewayUUID ? $0.rexSessionId : nil }
+            guard let id = request.argument("session_id", as: String.self) ?? selected, attachedSessionIDs.contains(id) else {
+                throw RexActionFailure.refused("Choose an open session on this server")
+            }
+            setSessionDisclosure(action, sessionID: id)
         case .newTab:
             try await newWindow(near: try requireTab())
         case .closeTab:

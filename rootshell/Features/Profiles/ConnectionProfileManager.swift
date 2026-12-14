@@ -276,6 +276,9 @@ final class ConnectionProfileManager {
         sshConfig.herdrAutoEnable = historyEntry.herdrAutoEnable ?? false
         sshConfig.herdrAutoMode = historyEntry.herdrAutoMode ?? .regular
         sshConfig.zmxAutoEnable = historyEntry.zmxAutoEnable ?? false
+        sshConfig.rexAutoEnable = historyEntry.rexAutoEnable ?? false
+        sshConfig.rexServerKind = historyEntry.rexServerKind
+        sshConfig.rexSessionJoinMode = historyEntry.rexSessionJoinMode
         sshConfig.launchCommand = historyEntry.launchCommand
         sshConfig.launchCommandMode = historyEntry.launchCommandMode ?? .afterConnect
         sshConfig.terminalType = historyEntry.terminalType

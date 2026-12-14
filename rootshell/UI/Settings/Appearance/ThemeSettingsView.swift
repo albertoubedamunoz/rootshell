@@ -9,6 +9,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ThemeSettingsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.sheetThemeColors) private var sheetThemeColors
@@ -29,18 +30,25 @@ struct ThemeSettingsView: View {
     @State private var showingDeleteConfirmation = false
     @State private var themeToDelete: ThemeManager.ThemeInfo?
     @State private var uiOverridesEditTarget: ThemeManager.ThemeInfo?
-    /// 0 with the room fully shown, 1 once it has shrunk to the band.
-    @State private var roomCollapse = 0.0
+    @State private var roomFold = ThemeRoomFold()
     @State private var filterHeight: CGFloat = 0
     @State private var locateRequest = 0
-    /// The room opened in place over the list, wherever it is scrolled to.
-    @State private var roomPeek = false
-    @State private var scrollOffset: CGFloat = 0
-    @State private var peekOffset: CGFloat = 0
-    /// A room opened for a theme change ignores scrolling until its repaint is done.
-    @State private var peekHoldUntil = Date.distantPast
 
     private let roomTopPadding: CGFloat = 8
+
+    private var customBadgeInk: Color {
+        guard let labels = sheetThemeColors?.rowLabels else { return .white }
+        // The translucent capsule sits on the row, not the page background.
+        var environment = EnvironmentValues()
+        environment.colorScheme = labels.scheme
+        let fill = Color(Color.blue.resolve(in: environment)).opacity(0.7)
+        return ThemeContrast.ink(.white, on: fill.composited(over: labels.background))
+    }
+
+    private func rowIcon(_ color: Color) -> Color {
+        guard let labels = sheetThemeColors?.rowLabels else { return color }
+        return ThemeContrast.ink(color, on: labels.background, minimum: 3, scheme: labels.scheme)
+    }
 
     @State private var containerSize: CGSize = .zero
 
@@ -63,11 +71,14 @@ struct ThemeSettingsView: View {
         return (min(max(natural, 110), cap), collapsed)
     }
 
-    /// Opens the room over the list without scrolling; only while it is shrunk.
-    private func setRoomPeek(_ open: Bool) {
-        guard open != roomPeek, !open || roomCollapse > 0.05 else { return }
-        peekOffset = scrollOffset
-        withAnimation(.smooth(duration: 0.35)) { roomPeek = open }
+    private func locateTheme() {
+        guard let theme = displayedTheme else { return }
+        if !theme.name.localizedCaseInsensitiveContains(searchText) { searchText = "" }
+        if (filterMode == .light && !theme.isLight) || (filterMode == .dark && theme.isLight) {
+            filterMode = .all
+        }
+        roomFold.setPeek(false, reduceMotion: reduceMotion)
+        locateRequest += 1
     }
 
     /// The theme for the slot being chosen, which the room shows.
@@ -110,32 +121,17 @@ struct ThemeSettingsView: View {
                         themeGrid
                     }
                 }
-                .contentMargins(.top, roomMetrics.expanded + roomTopPadding + filterHeight, for: .scrollContent)
-                .contentMargins(.top, roomMetrics.expanded + roomTopPadding + filterHeight, for: .scrollIndicators)
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    geometry.contentOffset.y + geometry.contentInsets.top
-                } action: { _, offset in
-                    scrollOffset = offset
-                    let range = roomMetrics.expanded - roomMetrics.collapsed
-                    let next = min(max(offset / range, 0), 1)
-                    if next != roomCollapse { roomCollapse = next }
-                    // Scrolling on puts an opened room back to the band, once a repaint
-                    // that opened it has had time to play.
-                    if roomPeek, Date() > peekHoldUntil, abs(offset - peekOffset) > 40 { setRoomPeek(false) }
-                }
+                .themeRoomScrolling(roomFold, inset: roomMetrics.expanded + roomTopPadding + filterHeight,
+                                    range: roomMetrics.expanded - roomMetrics.collapsed)
 
                 VStack(spacing: 0) {
                     ThemeRoomHeader(
                         theme: displayedTheme,
-                        collapse: roomPeek ? 0 : roomCollapse,
+                        fold: roomFold,
                         expandedHeight: roomMetrics.expanded,
                         collapsedHeight: roomMetrics.collapsed,
                         slotSymbol: dayNightManager.enabled ? editingMode.icon : nil,
-                        onLocate: { locateRequest += 1 },
-                        onTap: { setRoomPeek(!roomPeek) },
-                        onPinch: { scale in
-                            if scale > 1.1 { setRoomPeek(true) } else if scale < 0.9 { setRoomPeek(false) }
-                        }
+                        onLocate: locateTheme
                     )
                     .padding(.top, roomTopPadding)
                     .padding(.leading, 16)
@@ -150,14 +146,7 @@ struct ThemeSettingsView: View {
                 }
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
-            // Picking a theme with the room shrunk opens it for the repaint. It stays
-            // open until a scroll or tap; closing on a timer moved the search field
-            // under a finger reaching for the room.
-            .onChange(of: displayedTheme?.id) { _, _ in
-                guard roomCollapse > 0.05 else { return }
-                peekHoldUntil = Date().addingTimeInterval(1.6)
-                setRoomPeek(true)
-            }
+            .onChange(of: displayedTheme?.id) { _, _ in roomFold.themeChanged(reduceMotion: reduceMotion) }
         }
         // Awaits the background parse if the browser is opened before it lands;
         // normally it has already finished and this returns immediately.
@@ -421,7 +410,7 @@ struct ThemeSettingsView: View {
     private func scrollToSelectedTheme(proxy: ScrollViewProxy) {
         if let selectedTheme = filteredThemes.first(where: { $0.name == selectedThemeName }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                withAnimation {
+                withAnimation(reduceMotion ? nil : .default) {
                     proxy.scrollTo(selectedTheme.id, anchor: .center)
                 }
             }
@@ -443,13 +432,13 @@ struct ThemeSettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(theme.displayName)
-                            .foregroundColor(.primary)
+                            .foregroundColor(sheetThemeColors?.rowLabels?.primary ?? .primary)
                             .lineLimit(2)
                         if theme.isCustom {
                             Text("Custom")
                                 .font(.caption2)
                                 .fontWeight(.medium)
-                                .foregroundColor(.white)
+                                .foregroundColor(customBadgeInk)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Capsule().fill(.blue.opacity(0.7)))
@@ -458,7 +447,7 @@ struct ThemeSettingsView: View {
                     if theme.family != theme.displayName {
                         Text(theme.family)
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .themedForeground(.secondary)
                     } else {
                         Text(" ")
                             .font(.caption)
@@ -474,7 +463,7 @@ struct ThemeSettingsView: View {
                         favoriteManager.toggleFavorite(theme.id)
                     } label: {
                         Image(systemName: isFavorite ? "star.fill" : "star")
-                            .foregroundColor(isFavorite ? .yellow : .secondary.opacity(0.5))
+                            .foregroundColor(rowIcon(isFavorite ? .yellow : .secondary.opacity(0.5)))
                             .panelTouchTarget(PanelTouch.isTouchPlatform, minWidth: 36, minHeight: 40)
                     }
                     .buttonStyle(.plain)
@@ -484,7 +473,7 @@ struct ThemeSettingsView: View {
 
                     if isThemeSelected(theme) {
                         Image(systemName: "checkmark")
-                            .foregroundColor(.blue)
+                            .foregroundColor(rowIcon(.blue))
                     }
                 }
             }
@@ -622,12 +611,12 @@ struct ThemeSettingsView: View {
                         .font(.caption)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .foregroundColor(.primary)
+                        .foregroundColor(sheetThemeColors?.rowLabels?.primary ?? .primary)
                     if theme.isCustom {
                         Text("Custom")
                             .font(.system(size: 9))
                             .fontWeight(.medium)
-                            .foregroundColor(.white)
+                            .foregroundColor(customBadgeInk)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
                             .background(Capsule().fill(.blue.opacity(0.7)))
@@ -635,12 +624,15 @@ struct ThemeSettingsView: View {
                     Spacer()
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.blue)
+                            .foregroundColor(rowIcon(.blue))
                             .font(.caption)
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
+            }
+            .transformEnvironment(\.colorScheme) { scheme in
+                if let labels = sheetThemeColors?.rowLabels { scheme = labels.scheme }
             }
             .background(sheetThemeColors?.rowBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 10))

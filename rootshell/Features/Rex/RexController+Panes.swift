@@ -42,6 +42,23 @@ extension RexController {
         }
     }
 
+    /// A transferred block keeps its ID, but its stream and input must use
+    /// the destination session. The destination view may arrive first.
+    func reattachTransferredPane(_ binding: Ghostty.TerminalView.RexPaneBinding) {
+        let id = binding.blockID
+        blockStreams.removeValue(forKey: id)?.stop(end: true)
+        tickets[id] = nil
+        if let session = paneSessions[id] {
+            session.sessionID = binding.sessionID
+            session.isStreamLive = false
+            session.resizes = RexResizeQueue()
+            session.lastSentTheme = nil
+            session.lastSentFocus = nil
+            attach(session)
+        }
+        NotificationCenter.default.post(name: .rexPaneBindingsChanged, object: gatewayUUID)
+    }
+
     private func attach(_ session: RexPaneSession) {
         let blockID = session.blockID
         guard isActive, let channel, let transport, blockStreams[blockID] == nil,
@@ -190,9 +207,29 @@ extension RexController {
             RexTerminalMethod.process,
             RexBlockCall(sessionId: binding.sessionID, blockId: binding.blockID, args: RexEmptyPayload()),
             as: RexProcessResult.self)
-        if let directory = reply?.value.workingDirectory { blockDirectories[binding.blockID] = directory }
+        if let directory = reply?.value.workingDirectory { noteDirectory(directory, ofBlock: binding.blockID) }
         refreshTitle(ofTabShowing: binding.blockID)
         return blockDirectories[binding.blockID]
+    }
+
+    /// Records where the server found a block's foreground program. The
+    /// pane's project follows it, as it follows a shell's own report.
+    private func noteDirectory(_ directory: String, ofBlock blockID: String) {
+        guard blockDirectories[blockID] != directory else { return }
+        blockDirectories[blockID] = directory
+        if let view = paneViews[blockID] { AgentAttentionCenter.shared.notePwdChanged(terminal: view) }
+    }
+
+    /// A pane's connection can run a command where this server's files are:
+    /// the server is on this machine, or a terminal's connection carries it.
+    var reachesHostThroughPane: Bool { endpoint.isLocal || gatewayTerminal != nil }
+
+    /// The machine the blocks' directories are on, as project lookups key
+    /// it. A server no pane reaches gets a key of its own, so its paths are
+    /// never taken for this device's.
+    var projectHostKey: String {
+        if let gatewayTerminal { return AgentAttentionCenter.hostKey(for: gatewayTerminal) }
+        return endpoint.isLocal ? AgentAttentionCenter.localHostKey : endpoint.storeKey
     }
 
     // MARK: - Titles
@@ -284,12 +321,13 @@ extension RexController {
     }
 
     private func sendResize(_ size: RexTerminalMethod.Resize, for session: RexPaneSession, on channel: RexControlChannel) {
+        let sessionID = session.sessionID
         let response = channel.send(RexTerminalMethod.resize, RexBlockCall(
-            sessionId: session.sessionID, blockId: session.blockID, args: size))
+            sessionId: sessionID, blockId: session.blockID, args: size))
         Task { [weak self, weak session] in
             let reply = try? await channel.reply(to: response, as: RexEmptyPayload.self)
             guard let self, let session, self.channel === channel,
-                  self.paneSessions[session.blockID] === session else { return }
+                  session.sessionID == sessionID, self.paneSessions[session.blockID] === session else { return }
             if let next = session.resizes.completed(success: reply != nil) {
                 self.sendResize(next, for: session, on: channel)
             }
@@ -364,11 +402,12 @@ extension RexController {
 
     /// The tab showing changed: its panes' blocks follow this client.
     func selectedTabDidChange() {
-        if isStatusTabRequested, tabsModel?.selectedTabID != gatewayTabID {
-            isStatusTabRequested = false
-            refreshGatewayVisibility()
+        guard let tabsModel, let selected = tabsModel.selectedTabID else { return }
+        if let tab = tabsModel.selectedTab, tab.rexGatewayUUID == gatewayUUID, let id = tab.rexSessionId {
+            refreshGatewayGroup()
+            RexSessionStore.setSessionID(id, for: endpoint.storeKey)
         }
-        guard isActive, let tabsModel, let selected = tabsModel.selectedTabID else { return }
+        guard isActive else { return }
         for (blockID, view) in paneViews where view.containingTabID == selected {
             if let session = paneSessions[blockID] { takeOwnership(of: session) }
         }
@@ -391,7 +430,7 @@ extension RexController {
         case "process_changed":
             guard let change = event.decode(RexProcessChanged.self) else { return }
             if let cwd = change.foreground?.cwd, cwd.hasPrefix("/") {
-                blockDirectories[event.blockID] = cwd
+                noteDirectory(cwd, ofBlock: event.blockID)
                 refreshTitle(ofTabShowing: event.blockID)
             }
             let program = change.foreground.flatMap { process in

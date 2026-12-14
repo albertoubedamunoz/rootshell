@@ -69,6 +69,12 @@ nonisolated extension Settings {
     }
 
     enum Font {
+        static let smoothing = SettingKey(
+            "terminalFontSmoothing", default: !SettingsPlatform.isCatalyst, group: .font, configKey: "font-thicken",
+            title: String(localized: "Font Smoothing", comment: "Setting title"))
+        static let blending = SettingKey(
+            "terminalTextBlending", default: TerminalTextBlending.linearCorrected, group: .font, configKey: "alpha-blending",
+            title: String(localized: "Text Blending", comment: "Setting title"))
         static let size = SettingKey(
             "fontSize", default: 13.0, group: .font, configKey: "font-size", range: 1...255,
             title: String(localized: "Font Size", comment: "Setting title"))
@@ -84,6 +90,12 @@ nonisolated extension Settings {
         static let cellAdjustmentPrefs = SettingKey<Data?>(
             "cellAdjustmentPrefs", default: nil, group: .font,
             title: String(localized: "Cell Width & Height", comment: "Setting title"))
+        static let weightPrefs = SettingKey<Data?>(
+            "fontWeightPrefs", default: nil, group: .font,
+            title: String(localized: "Font Weight", comment: "Setting title"))
+        static let facePrefs = SettingKey<Data?>(
+            "fontFacePrefs", default: nil, group: .font,
+            title: String(localized: "Font Face", comment: "Setting title"))
         static let customFamilies = SettingKey<Data?>(
             "customFontFamilies", default: nil, group: .font, policy: .deviceOnly,
             title: String(localized: "Custom Fonts", comment: "Setting title"))
@@ -98,8 +110,8 @@ nonisolated extension Settings {
             title: String(localized: "Font Feature Migration", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            size.erased, family.erased, ligatures.erased, featurePrefs.erased, cellAdjustmentPrefs.erased,
-            customFamilies.erased, replacedBundledFamilies.erased, nerdFontMigrationDone.erased,
+            size.erased, family.erased, smoothing.erased, blending.erased, ligatures.erased, featurePrefs.erased, cellAdjustmentPrefs.erased,
+            weightPrefs.erased, facePrefs.erased, customFamilies.erased, replacedBundledFamilies.erased, nerdFontMigrationDone.erased,
             featureMigrationV1Done.erased,
         ]
     }
@@ -198,6 +210,9 @@ nonisolated extension Settings {
     }
 
     enum Palette {
+        static let improveTextContrast = SettingKey(
+            "improveTextContrast", default: true, group: .palette, configKey: "improve-text-contrast",
+            title: String(localized: "Improve Text Contrast", comment: "Setting title"))
         static let generate = SettingKey(
             "paletteGenerate", default: false, group: .palette, configKey: "palette-generate",
             title: String(localized: "Generate Palette", comment: "Setting title"))
@@ -205,7 +220,7 @@ nonisolated extension Settings {
             "paletteHarmonious", default: false, group: .palette, configKey: "palette-harmonious",
             title: String(localized: "Harmonious Palette", comment: "Setting title"))
 
-        static let all: [AnySettingDefinition] = [generate.erased, harmonious.erased]
+        static let all: [AnySettingDefinition] = [improveTextContrast.erased, generate.erased, harmonious.erased]
     }
 
     enum Shaders {

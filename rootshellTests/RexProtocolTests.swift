@@ -145,6 +145,179 @@ private func sentRequests(_ pipe: FakeRexPipe, from offset: Int) async throws ->
     }
 }
 
+final class RexSessionManagementTests: XCTestCase {
+    private func summaries(_ ids: [String]) -> [RexSessionSummary] {
+        ids.map { RexSessionSummary(sessionId: $0, label: $0.uppercased()) }
+    }
+
+    func testDisclosurePreservesOtherServersAndLocalGroups() {
+        var collapsed: Set<String> = ["local", "other-server", "a"]
+        let gateway = UUID()
+        func apply(_ action: RexClientAction, to target: String) {
+            RexSessionDisclosureChange(gateway: gateway, action: action, target: target, groups: ["a", "b", "c"])
+                .apply(to: &collapsed)
+        }
+        apply(.collapseOthers, to: "a")
+        XCTAssertEqual(collapsed, ["local", "other-server", "b", "c"])
+        apply(.expandSession, to: "b")
+        apply(.collapseSession, to: "a")
+        XCTAssertEqual(collapsed, ["local", "other-server", "a", "c"])
+    }
+
+    func testHistoryMergeDistinguishesMissingModeFromExplicitServerDefault() {
+        for mode in [RexSessionJoinMode.all, .preferred] {
+            XCTAssertEqual(RexSessionJoinMode.merged(local: mode, remote: nil, remoteAutoEnable: nil), mode)
+            XCTAssertEqual(RexSessionJoinMode.merged(local: mode, remote: nil, remoteAutoEnable: true), mode)
+            XCTAssertEqual(RexSessionJoinMode.merged(local: mode, remote: .server, remoteAutoEnable: true), .server)
+            XCTAssertNil(RexSessionJoinMode.merged(local: mode, remote: mode, remoteAutoEnable: false))
+        }
+    }
+
+    @MainActor
+    func testNewWindowWaitsForTransferWithoutBlockingUnrelatedSessions() async throws {
+        let placements = RexWindowPlacements()
+        try await placements.acquire(["source", "destination"])
+        try await placements.acquire(["unrelated"])
+        // On the main actor this can run only once the second acquire yields.
+        let transfer = Task { @MainActor in
+            XCTAssertTrue(placements.contains("source"))
+            placements.release(["source", "destination"])
+        }
+        try await placements.acquire(["source"])
+        XCTAssertFalse(placements.contains("destination"))
+        await transfer.value
+        XCTAssertTrue(placements.contains("source"))
+        placements.release(["source"])
+        XCTAssertFalse(placements.contains("source"))
+        XCTAssertTrue(placements.contains("unrelated"))
+    }
+
+    @MainActor
+    func testResetRejectsQueuedPlacementsFromPreviousConnection() async throws {
+        let placements = RexWindowPlacements()
+        try await placements.acquire(["a"])
+        let reset = Task { @MainActor in placements.reset() }
+        do {
+            try await placements.acquire(["a", "b"])
+            XCTFail("A queued transfer survived its connection")
+        } catch RexError.closed {}
+        await reset.value
+        XCTAssertFalse(placements.contains("a"))
+        XCTAssertFalse(placements.contains("b"))
+    }
+
+    func testProfileJoinModeOverridesOnlyAutomaticJoins() throws {
+        for preference in [true, false] {
+            XCTAssertEqual(RexSessionJoinMode.server.joinsAll(serverPreference: preference), preference)
+            XCTAssertTrue(RexSessionJoinMode.all.joinsAll(serverPreference: preference))
+            XCTAssertFalse(RexSessionJoinMode.preferred.joinsAll(serverPreference: preference))
+        }
+        struct Profile: Codable { var rexSessionJoinMode: RexSessionJoinMode? }
+        let legacy = try JSONDecoder().decode(Profile.self, from: Data("{}".utf8))
+        XCTAssertEqual(legacy.rexSessionJoinMode ?? .server, .server)
+        for mode in [RexSessionJoinMode.server, .preferred, .all] {
+            let data = try JSONEncoder().encode(Profile(rexSessionJoinMode: mode))
+            XCTAssertEqual(try JSONDecoder().decode(Profile.self, from: data).rexSessionJoinMode, mode)
+        }
+    }
+
+    func testJoinAllKeepsPreferredAndSkipsPendingSessions() throws {
+        let json = """
+        {"client_id":"c","server_status":{"instance_id":"i"},
+         "attach_all":{"sessions":[{"session_id":"a","label":"A"},{"session_id":"b","label":"B"},
+            {"session_id":"c","label":"C"},{"session_id":"d","label":"D"},{"session_id":"e","label":"E"}]},
+         "selected_session":{"session":{"session_id":"c","label":"C"},
+            "view":{"revision":1,"session_id":"c","label":"C","windows":[]}}}
+        """
+        let boot = try Rex.decoder.decode(RexBootstrapResult.self, from: Data(json.utf8))
+        let list = RexSessionList(sessions: boot.sessions)
+        let showing = Set(boot.attached.map(\.view.sessionId))
+        XCTAssertEqual(list.missing(excluding: showing), ["a", "b", "d", "e"])
+        XCTAssertEqual(list.missing(excluding: showing.union(["a", "e"])), ["b", "d"])
+        XCTAssertTrue(list.missing(excluding: Set(list.ids)).isEmpty)
+        XCTAssertEqual(list.ordered(["c", "e", "b", "a", "d"]), list.ids)
+    }
+
+    func testRefreshRespectsDetachAndStaleReadsCannotUndoChanges() {
+        var list = RexSessionList(sessions: summaries(["a", "b"]), sequence: 5)
+        let previous = Set(list.ids)
+        list.replace(summaries(["a", "c", "d"]), at: 9)
+        list.replace(summaries(["b"]), at: 8)
+        // A refresh picks up new sessions. A reconnect or explicit Join All
+        // also picks up the previously detached a.
+        XCTAssertEqual(list.missing(excluding: previous.union(["d"])), ["c"])
+        XCTAssertEqual(list.missing(excluding: ["d"]), ["a", "c"])
+        XCTAssertEqual(list.ordered(["d", "e", "c", "e"]), ["c", "d", "e"])
+    }
+
+    func testGatewaySelectionFollowsSessionThenNearestRow() {
+        let empty = RexSessionList()
+        let original = RexSessionList(sessions: summaries(["a", "b", "c"]))
+        let reordered = RexSessionList(sessions: summaries(["c", "a", "b"]))
+        let remaining = RexSessionList(sessions: summaries(["a", "c"]))
+        XCTAssertEqual(original.selection(keeping: nil, from: empty), "a")
+        XCTAssertEqual(reordered.selection(keeping: "b", from: original), "b")
+        XCTAssertEqual(remaining.selection(keeping: "b", from: original), "c")
+        XCTAssertEqual(remaining.selection(keeping: "b", from: reordered), "c")
+        XCTAssertNil(empty.selection(keeping: "a", from: remaining))
+    }
+
+    func testGatewayFollowsLastActiveSessionWithWindows() {
+        func group(_ selected: String?, _ previous: String?, _ counts: [String: Int]) -> String? {
+            RexSessionList.gatewayGroupSession(
+                selected: selected, previous: previous, attached: ["empty", "a", "b"], windowCounts: counts)
+        }
+        let counts = ["empty": 0, "a": 2, "b": 1]
+        XCTAssertEqual(group(nil, nil, counts), "a")
+        XCTAssertEqual(group("b", "a", counts), "b")
+        XCTAssertEqual(group(nil, "b", counts), "b")
+        XCTAssertEqual(group(nil, "b", ["a": 2]), "a")
+        XCTAssertNil(group(nil, "a", ["a": 0]))
+    }
+
+    func testSessionNavigationAndServerMoves() throws {
+        var list = RexSessionList(sessions: summaries(["a", "b", "c"]))
+        XCTAssertEqual(list.neighbor(of: "a", forward: false, wrap: true), "c")
+        XCTAssertEqual(list.neighbor(of: "c", forward: true, wrap: true), "a")
+        XCTAssertNil(list.neighbor(of: "c", forward: true, wrap: false))
+        XCTAssertNil(list.move("a", up: true))
+        XCTAssertNil(list.move("c", up: false))
+        XCTAssertEqual(list.move("b", up: true), RexMoveSession(sessionId: "b", beforeSessionId: "a"))
+        XCTAssertEqual(list.move("a", up: false), RexMoveSession(sessionId: "a", beforeSessionId: "c"))
+        let move = try XCTUnwrap(list.move("b", up: false))
+        XCTAssertNil(move.beforeSessionId)
+        XCTAssertTrue(list.moved(move.sessionId, before: move.beforeSessionId, at: 7))
+        XCTAssertEqual(list.ids, ["a", "c", "b"])
+        XCTAssertTrue(list.moved("b", before: "a", at: 8))
+        XCTAssertTrue(list.moved("a", before: "b", at: 6))
+        XCTAssertFalse(list.moved("b", before: "gone", at: 9))
+        XCTAssertEqual(list.ordered(["c", "b"]), ["b", "c"])
+        XCTAssertEqual(list.ids, ["b", "a", "c"])
+    }
+
+    func testSessionActionsAndWireArguments() throws {
+        let actions = RexKeymapRequest().actions
+        let names = Set(actions.map(\.name))
+        for action in ["new", "new.on_host", "switch", "select", "next", "previous", "rename", "close",
+                       "undo_close", "refresh", "collapse", "expand", "collapse_others"] {
+            XCTAssertTrue(names.contains("session." + action), action)
+        }
+        XCTAssertTrue(names.contains("client.tab.move_to_previous_session"))
+        XCTAssertTrue(names.contains("client.tab.move_to_next_session"))
+        XCTAssertEqual(RexClientAction.selectSession.info.args?.required, ["session_id"])
+        XCTAssertNotNil(RexClientAction.selectSession.info.args?.properties["window_id"])
+        XCTAssertEqual(RexClientAction.collapseOthers.info.args?.required, [])
+        let move = RexMoveSession(sessionId: "a", beforeSessionId: nil)
+        let payload = try JSONSerialization.jsonObject(with: Rex.encoder.encode(move))
+        XCTAssertEqual(payload as? [String: String], ["session_id": "a"])
+        let transfer = RexTransferWindow(sessionId: "a", windowId: "w", toSessionId: "b")
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: Rex.encoder.encode(transfer)) as? [String: Any])
+        XCTAssertEqual(encoded["to_session_id"] as? String, "b")
+        XCTAssertEqual(encoded["window_id"] as? String, "w")
+        XCTAssertEqual(encoded["focus"] as? Bool, true)
+    }
+}
+
 final class RexProtocolTests: XCTestCase {
 
     // MARK: - Stream parser
@@ -419,6 +592,12 @@ final class RexProtocolTests: XCTestCase {
         XCTAssertTrue(names.contains("client.screen_sharing.open"))
         let server = Data(#"{"actions":[{"name":"preview","kind":"lua","args":{"properties":{"n":{"type":"integer"}}}}]}"#.utf8)
         XCTAssertEqual(RexKeymapResult(raw: server).actions.first?.name, "preview")
+    }
+
+    func testCustomSocketServerIdentificationFromKeymap() {
+        let raw = Data(#"{"config":{"path":"/home/test/.config/rootplex/init.lua"}}"#.utf8)
+        XCTAssertTrue(RexKeymapResult(raw: raw).usesRootplexConfig)
+        XCTAssertFalse(RexKeymapResult(raw: Data(#"{"config":{"path":"/srv/rex/init.lua"}}"#.utf8)).usesRootplexConfig)
     }
 
     func testKeymapReplyKeepsBindingsAndTheirArguments() throws {
@@ -953,6 +1132,45 @@ final class RexServerLocationTests: XCTestCase {
         XCTAssertTrue(RexServerLocation.command(autostart: true, pathPrefix: "").command.contains("--autostart=true"))
     }
 
+    func testRootplexIgnoresSavedServerAndRexNeverStartsRootplex() {
+        let rp = RexServerLocation.command(autostart: true, pathPrefix: "", kind: .rootplex).command
+        XCTAssertTrue(rp.contains("-S rootplex --autostart=true"))
+        XCTAssertFalse(rp.contains("command -v rex "))
+        XCTAssertFalse(rp.contains("Library/Application Support"))
+        XCTAssertEqual(rp.filter { $0 == "'" }.count, 2)
+        let rex = RexServerLocation.command(autostart: true, pathPrefix: "", kind: .rex).command
+        XCTAssertFalse(rex.contains("rootplex"))
+        XCTAssertTrue(rex.contains("Darwin"))
+    }
+
+    func testUnixEndpointsRespectRemoteStateDirectory() {
+        for (endpoint, expected) in [
+            ("unix:///home/u/.local/state/rex/server.sock", "/home/u/.local/state/rex/server.sock"),
+            ("unix:///srv/state%20dir/100%25/rootplex/server.sock", "/srv/state dir/100%/rootplex/server.sock"),
+            ("/run/user/502/test%20.sock", "/run/user/502/test%20.sock")
+        ] {
+            let output = """
+            ::REX_START_n::
+            ::REX:INSTALLED::
+            {"endpoint":"\(endpoint)"}
+            ::REX_END_n::
+            """
+            XCTAssertEqual(RexServerLocation.parse(output, nonce: "n"),
+                           .server(.init(socketPath: expected, hostID: nil, version: nil)))
+        }
+    }
+
+    func testIdentityFromPrimaryListenerOverPairingAndTailnet() throws {
+        for product in ["rootplex", "rex"] {
+            let json = """
+            {"instance_id":"one","listeners":[{"primary":true,"endpoint":"unix:///srv/\(product)/server.sock"},
+            {"primary":false,"endpoint":"unix:///srv/rootplex/server.sock"}]}
+            """
+            let status = try Rex.decoder.decode(RexServerStatus.self, from: Data(json.utf8))
+            XCTAssertEqual(status.isRootplex, product == "rootplex")
+        }
+    }
+
     func testAnswerReadsTheSocketFromTheServersEndpoint() {
         let output = """
         motd noise
@@ -984,12 +1202,49 @@ final class RexDiscoveryTests: XCTestCase {
 
     func testEveryCallLeavesAStoppedServerStopped() {
         let section = RexDiscoveryCommand.section(nonce: "n1", skipCaptures: false)
-        // Every use of the binary but the test that it exists.
-        let calls = section.components(separatedBy: "\"$_rex\" --").dropFirst()
-        XCTAssertEqual(calls.count, 4)
-        XCTAssertTrue(calls.allSatisfy { $0.hasPrefix("autostart=false ") })
+        for kind in RexServerKind.allCases {
+            let calls = section.components(separatedBy: kind.invocation + " --").dropFirst()
+            XCTAssertEqual(calls.count, 5)
+            XCTAssertTrue(calls.allSatisfy { $0.hasPrefix("autostart=false ") })
+        }
+        XCTAssertTrue(section.contains("command -v rootplex"))
+        XCTAssertTrue(section.contains("command -v rex "))
         XCTAssertFalse(section.contains("'"))
         XCTAssertFalse(RexDiscoveryCommand.section(nonce: "n1", skipCaptures: true).contains("capture"))
+    }
+
+    private func section(_ kind: RexServerKind, instance: String) -> String {
+        let tag = RexDiscoveryCommand.tag(kind, "n")
+        return """
+        \(RexDiscoveryCommand.startMarker(tag))
+        ::REX_START_\(tag)::
+        ::REX:INSTALLED::
+        {"instance_id":"\(instance)","endpoint":"unix:///srv/\(kind.rawValue)/server.sock"}
+        ::REX_END_\(tag)::
+        {"sessions":[{"session_id":"same","label":"work"}]}
+        ::REXD:CLIENTS::
+        {"clients":[]}
+        ::REXD:CAP:same::
+        \(kind.name)
+        \(RexDiscoveryCommand.endMarker(tag))
+        """
+    }
+
+    func testCoexistingDaemonsKeepSeparateSocketsAndCaptures() {
+        let output = section(.rex, instance: "r") + "\n" + section(.rootplex, instance: "p")
+        let sessions = RexDiscoveryParser.parse(output: output, nonce: "n")
+        XCTAssertEqual(sessions.map(\.kind), [.rootplex, .rex])
+        XCTAssertEqual(sessions.map(\.socketPath), ["/srv/rootplex/server.sock", "/srv/rex/server.sock"])
+        XCTAssertEqual(sessions.map(\.capturedContent), ["rootplex", "Rex"])
+    }
+
+    func testCompatibilityListenerIsShownOnceAndMissingServerDoesNotHideOther() {
+        let rp = section(.rootplex, instance: "same")
+        let rex = section(.rex, instance: "same")
+        for output in [rp, rex + "\n" + rp, rp + "\n" + rex] {
+            XCTAssertEqual(RexDiscoveryParser.parse(output: output, nonce: "n").map(\.kind), [.rootplex])
+        }
+        XCTAssertEqual(RexDiscoveryParser.parse(output: rex, nonce: "n").map(\.kind), [.rex])
     }
 
     func testSessionsCarryTheirAttachedStateAndPreview() {

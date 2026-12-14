@@ -2,46 +2,39 @@
 //  ThemeRoomHeader.swift
 //  rootshell
 //
-//  The room card at the top of Settings → Theme. It collapses into a slim
-//  band as the theme list scrolls, and repaints itself when the theme changes.
+//  The room card at the top of Settings → Theme and the theme picker. It
+//  collapses into a slim band as the theme list scrolls, and repaints itself
+//  when the theme changes.
 //
 
 import SwiftUI
 
 struct ThemeRoomHeader: View {
     let theme: ThemeManager.ThemeInfo?
-    /// 0 is the full room, 1 the slim band.
-    let collapse: Double
+    let fold: ThemeRoomFold
     let expandedHeight: CGFloat
     let collapsedHeight: CGFloat
     /// Sun or moon when picking a Day or Night theme.
     let slotSymbol: String?
     let onLocate: () -> Void
-    /// Tapping or pinching the room opens or closes it in place.
-    let onTap: () -> Void
-    let onPinch: (CGFloat) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cardWidth: CGFloat = 0
-    @State private var current: ThemeRoomState?
-    @State private var previous: ThemeRoomState?
-    /// Counts repaints. Each change animates it up by one from `paintStart`; setting
-    /// 0 then animating to 1 in one update would coalesce and never animate.
-    @State private var paint = 0.0
-    @State private var paintStart = 0.0
-    @State private var changedAt = Date.distantPast
+    @State private var transition: ThemeRoomTransition?
+    @State private var touch: (location: CGPoint, date: Date)?
+
+    private var collapse: Double { fold.shownCollapse }
+    private var isPeeking: Bool { fold.isPeeking }
 
     private var height: CGFloat { expandedHeight + (collapsedHeight - expandedHeight) * collapse }
     private var radius: CGFloat { 18 - 4 * collapse }
 
     var body: some View {
         ZStack(alignment: .top) {
-            if let current {
-                ThemeRoomCanvas(from: previous, to: current, paint: paint, paintStart: paintStart, reduceMotion: reduceMotion)
-                    .frame(height: expandedHeight)
-                    // The band shows the middle of the room: window, art, sofa back.
-                    .offset(y: -ThemeRoomScene.bandOffset(size: CGSize(width: cardWidth, height: expandedHeight),
-                                                         band: collapsedHeight) * collapse)
+            if let transition {
+                ThemeRoomCanvas(transition: transition, touch: touch, reduceMotion: reduceMotion,
+                                expandedHeight: expandedHeight)
+                    .frame(height: height)
                     .accessibilityHidden(true)
             }
         }
@@ -53,60 +46,94 @@ struct ThemeRoomHeader: View {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         }
-        .overlay(alignment: .topLeading) { nameChip.padding(10) }
         .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
-        .simultaneousGesture(MagnifyGesture().onEnded { onPinch($0.magnification) })
+        .onTapGesture { location in
+            if isPeeking || collapse > 0.05 {
+                fold.setPeek(!isPeeking, reduceMotion: reduceMotion)
+            } else if !reduceMotion {
+                touch = (location, .now)
+            }
+        }
+        // Pinching opens or closes the room in place.
+        .simultaneousGesture(MagnifyGesture().onEnded { value in
+            if value.magnification > 1.1 {
+                fold.setPeek(true, reduceMotion: reduceMotion)
+            } else if value.magnification < 0.9 {
+                fold.setPeek(false, reduceMotion: reduceMotion)
+            }
+        })
+        .overlay(alignment: .topLeading) { if theme != nil { nameChip } }
+        .overlay(alignment: .topTrailing) {
+            if isPeeking || collapse > 0.05 {
+                Button { fold.setPeek(!isPeeking, reduceMotion: reduceMotion) } label: {
+                    Image(systemName: isPeeking ? "chevron.up" : "chevron.down")
+                        .font(.caption.bold())
+                        .frame(width: 28, height: 28)
+                        .background(.regularMaterial, in: Circle())
+                        .frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .environment(\.colorScheme, roomScheme)
+                .accessibilityLabel(Text("Show or Hide Room"))
+            }
+        }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: Text("Show or Hide Room"), onTap)
-        .onAppear { if current == nil { current = theme.map { Self.state($0) } } }
-        .onChange(of: theme?.id) { _, _ in repaint() }
+        // Custom theme edits can replace the colors while keeping the same name.
+        .onChange(of: theme.map(ObjectIdentifier.init), initial: true) { _, _ in repaint() }
+        .onChange(of: reduceMotion) { _, _ in repaint() }
+    }
+
+    private var roomScheme: ColorScheme {
+        (transition?.target.palette.isLight ?? false) ? .light : .dark
     }
 
     private var nameChip: some View {
-        HStack(spacing: 6) {
-            if let slotSymbol {
-                Image(systemName: slotSymbol)
-                    .foregroundStyle(slotSymbol.hasPrefix("sun") ? Color.orange : Color.indigo)
-            }
-            Text(theme?.displayName ?? "")
-                .lineLimit(1)
-                .contentTransition(.opacity)
-            Button(action: onLocate) {
+        Button(action: onLocate) {
+            HStack(spacing: 6) {
+                if let slotSymbol {
+                    Image(systemName: slotSymbol)
+                        .foregroundStyle(slotSymbol.hasPrefix("sun") ? Color.orange : Color.indigo)
+                }
+                // Keep the family and the variant visible on narrow cards.
+                Text(theme?.displayName ?? "")
+                    .lineLimit(1)
+                    .allowsTightening(true)
+                    .truncationMode(.middle)
+                    .contentTransition(.opacity)
                 Image(systemName: "scope")
-                    .padding(.leading, 2)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Show Current Theme in List"))
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28, maxHeight: 40)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(.regularMaterial, in: Capsule())
+            .overlay { Capsule().strokeBorder(.primary.opacity(0.12), lineWidth: 0.5) }
+            .padding(.horizontal, 10)
+            .frame(height: 48)
+            .contentShape(Rectangle())
         }
-        .font(.footnote.weight(.semibold))
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .background(.ultraThinMaterial, in: Capsule())
-        .environment(\.colorScheme, (current?.palette.isLight ?? false) ? .light : .dark)
-        .animation(.easeInOut(duration: 0.25), value: theme?.id)
+        .buttonStyle(.plain)
+        .frame(maxWidth: max(0, min(cardWidth - 48, max(184, cardWidth * 0.7))), alignment: .leading)
+        .accessibilityLabel(Text("Show Current Theme in List"))
+        .accessibilityValue(Text(theme?.displayName ?? ""))
+        .environment(\.colorScheme, roomScheme)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: theme?.id)
     }
 
     private func repaint() {
-        guard let theme else { return }
-        let next = Self.state(theme)
-        guard next != current else { return }
-        // Mid-change, start from whichever room is mostly showing.
-        let showing = Date().timeIntervalSince(changedAt) < Self.paintDuration / 2 ? previous : current
-        if reduceMotion || showing == nil {
-            previous = nil
-            current = next
+        touch = nil
+        guard let theme else {
+            transition = nil
             return
         }
-        previous = showing
-        current = next
-        changedAt = Date()
-        paintStart = paint.rounded(.up)
-        withAnimation(.easeInOut(duration: Self.paintDuration)) { paint = paintStart + 1 }
+        let next = Self.state(theme)
+        if reduceMotion || transition == nil {
+            transition = ThemeRoomTransition(next)
+        } else {
+            transition?.select(next, at: .now)
+        }
     }
-
-    private static let paintDuration = 1.5
 
     private static func state(_ theme: ThemeManager.ThemeInfo) -> ThemeRoomState {
         let colors = theme.colors
@@ -116,32 +143,103 @@ struct ThemeRoomHeader: View {
     }
 }
 
-/// SwiftUI interpolates `paint`; the timeline adds the room's ambient life.
-private struct ThemeRoomCanvas: View, Animatable {
-    let from: ThemeRoomState?
-    let to: ThemeRoomState
-    var paint: Double
-    let paintStart: Double
+/// One clock drives both the stroke and the room's ambient life.
+private struct ThemeRoomCanvas: View {
+    let transition: ThemeRoomTransition
+    let touch: (location: CGPoint, date: Date)?
     let reduceMotion: Bool
+    let expandedHeight: CGFloat
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
 
-    var animatableData: Double {
-        get { paint }
-        set { paint = newValue }
-    }
-
     var body: some View {
-        let from = from, to = to, reduceMotion = reduceMotion
-        let progress = min(max(paint - paintStart, 0), 1)
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || !isVisible || scenePhase != .active)) { timeline in
-            let time = reduceMotion ? 3.4 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+            let frame = transition.frame(at: timeline.date)
+            let time = timeline.date.timeIntervalSinceReferenceDate
+            let pulse = touch.flatMap { touch -> ThemeRoomPulse? in
+                let age = timeline.date.timeIntervalSince(touch.date)
+                return age < 1.4 ? ThemeRoomPulse(location: touch.location, age: max(0, age)) : nil
+            }
             Canvas { context, size in
-                ThemeRoomScene.draw(&context, size: size, from: from, to: to, progress: progress, time: time, reduceMotion: reduceMotion)
+                let roomSize = CGSize(width: size.width, height: expandedHeight)
+                ThemeRoomScene.draw(&context, size: roomSize, from: frame.from, to: frame.to, progress: frame.progress,
+                                    time: time, reduceMotion: reduceMotion, pulse: pulse, band: size.height)
             }
         }
         .onAppear { isVisible = true }
         .onDisappear { isVisible = false }
+    }
+}
+
+/// Scroll-driven collapse and in-place peek for a room floating over a theme list.
+@Observable
+final class ThemeRoomFold {
+    /// 0 with the room fully shown, 1 once it has shrunk to the band.
+    private(set) var collapse = 0.0
+    /// The room opened in place over the list, wherever it is scrolled to.
+    private(set) var isPeeking = false
+    @ObservationIgnored private var offset: CGFloat = 0
+    @ObservationIgnored private var peekOffset: CGFloat = 0
+    /// A room opened for a theme change ignores scrolling until its repaint is done.
+    @ObservationIgnored private var holdUntil = Date.distantPast
+
+    /// A peeking room is drawn fully open.
+    var shownCollapse: Double { isPeeking ? 0 : collapse }
+
+    /// `range` is how far the list scrolls while the room shrinks to the band.
+    func scrolled(to offset: CGFloat, range: CGFloat, reduceMotion: Bool) {
+        self.offset = offset
+        if range > 0 {
+            let next = min(max(offset / range, 0), 1)
+            if next != collapse { collapse = next }
+        }
+        // Scrolling on puts an opened room back to the band, once a repaint
+        // that opened it has had time to play.
+        if isPeeking, Date() > holdUntil, abs(offset - peekOffset) > 40 {
+            setPeek(false, reduceMotion: reduceMotion)
+        }
+    }
+
+    /// Opens the room over the list without scrolling; only while it is shrunk.
+    func setPeek(_ open: Bool, reduceMotion: Bool) {
+        guard open != isPeeking, !open || collapse > 0.05 else { return }
+        peekOffset = offset
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { isPeeking = open }
+    }
+
+    /// Picking a theme with the room shrunk opens it for the repaint. It stays
+    /// open until a scroll or tap; closing on a timer moved the list under a
+    /// finger reaching for the room.
+    func themeChanged(reduceMotion: Bool) {
+        guard !reduceMotion, collapse > 0.05 else { return }
+        holdUntil = Date().addingTimeInterval(ThemeRoomTransition.duration + ThemeRoomTransition.handoff)
+        setPeek(true, reduceMotion: false)
+    }
+}
+
+extension View {
+    /// Reserves `inset` above the list's rows for the floating room, and folds
+    /// the room as the list scrolls through `range`.
+    func themeRoomScrolling(_ fold: ThemeRoomFold, inset: CGFloat, range: CGFloat) -> some View {
+        modifier(ThemeRoomScrolling(fold: fold, inset: inset, range: range))
+    }
+}
+
+private struct ThemeRoomScrolling: ViewModifier {
+    let fold: ThemeRoomFold
+    let inset: CGFloat
+    let range: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.top, inset, for: .scrollContent)
+            .contentMargins(.top, inset, for: .scrollIndicators)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, offset in
+                fold.scrolled(to: offset, range: range, reduceMotion: reduceMotion)
+            }
     }
 }

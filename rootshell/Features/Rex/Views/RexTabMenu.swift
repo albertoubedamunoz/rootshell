@@ -20,13 +20,13 @@ struct RexTabMenuItems: View {
             Button {
                 controller.showStatusTab()
             } label: {
-                Label("Rex Sessions…", systemImage: "rectangle.stack")
+                Label("\(controller.serverKind.name) Sessions…", systemImage: "rectangle.stack")
             }
             Group {
                 Button {
                     controller.requestNewWindow(near: tab)
                 } label: {
-                    Label("New Rex Tab", systemImage: "plus.rectangle.on.rectangle")
+                    Label("New \(controller.serverKind.name) Tab", systemImage: "plus.rectangle.on.rectangle")
                 }
                 if let pane = tab.focusedTerminal ?? tab.splitTree.terminalLeaves.first {
                     Button {
@@ -36,6 +36,13 @@ struct RexTabMenuItems: View {
                     }
                 }
                 if let sessionID = tab.rexSessionId {
+                    if controller.sessions.count > 1 {
+                        Menu("Move Tab to Session", systemImage: "rectangle.stack") {
+                            ForEach(controller.sessions.filter { $0.sessionId != sessionID }, id: \.sessionId) { session in
+                                Button(session.label) { controller.moveWindow(tab, to: session.sessionId) }
+                            }
+                        }
+                    }
                     Button {
                         // The status screen asks for the name.
                         controller.showStatusTab()
@@ -71,7 +78,7 @@ struct RexActionsMenu: View {
                     }
                 }
             } label: {
-                Label("Run Rex Action", systemImage: "bolt")
+                Label("Run \(controller.serverKind.name) Action", systemImage: "bolt")
             }
         }
     }
@@ -103,8 +110,22 @@ struct RexDetachMenuItems: View {
             Button(role: .destructive) {
                 controller.disconnect()
             } label: {
-                Label("Disconnect from Rex", systemImage: "xmark.circle")
+                Label("Disconnect from \(controller.serverKind.name)", systemImage: "xmark.circle")
             }
+        }
+    }
+}
+
+struct RexSessionOrderMenu: View {
+    let controller: RexController
+    let sessionID: String
+
+    var body: some View {
+        if let move = controller.sessionList.move(sessionID, up: true) {
+            Button("Move Session Up", systemImage: "arrow.up") { controller.moveSession(move) }
+        }
+        if let move = controller.sessionList.move(sessionID, up: false) {
+            Button("Move Session Down", systemImage: "arrow.down") { controller.moveSession(move) }
         }
     }
 }
@@ -128,12 +149,16 @@ struct RexSessionMenuItems: View {
                 } label: {
                     Label("Rename Session…", systemImage: "pencil.line")
                 }
+                RexSessionOrderMenu(controller: controller, sessionID: sessionID)
+                Button("Collapse Other Sessions", systemImage: "rectangle.compress.vertical") {
+                    controller.setSessionDisclosure(.collapseOthers, sessionID: sessionID)
+                }
             }
             .disabled(!controller.isActive)
             Button {
                 controller.showStatusTab()
             } label: {
-                Label("Rex Sessions…", systemImage: "rectangle.stack")
+                Label("\(controller.serverKind.name) Sessions…", systemImage: "rectangle.stack")
             }
             Divider()
             Group {
@@ -162,9 +187,11 @@ struct RexServerMenuItems: View {
         Button {
             controller.showStatusTab()
         } label: {
-            Label("Rex Sessions…", systemImage: "rectangle.stack")
+            Label("\(controller.serverKind.name) Sessions…", systemImage: "rectangle.stack")
         }
         Group {
+            Button("Join All", systemImage: "rectangle.stack.badge.plus") { controller.joinAllSessions() }
+                .disabled(!controller.canJoinAll)
             Button {
                 controller.createSession(label: nil)
             } label: {
@@ -181,7 +208,7 @@ struct RexServerMenuItems: View {
         Button(role: .destructive) {
             controller.disconnect()
         } label: {
-            Label("Disconnect from Rex", systemImage: "xmark.circle")
+            Label("Disconnect from \(controller.serverKind.name)", systemImage: "xmark.circle")
         }
     }
 }

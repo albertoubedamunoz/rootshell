@@ -278,7 +278,7 @@ extension Ghostty {
         /// cycle can never land first responder in the wrong place.
         private var sceneOverlayOwnsKeyboard = false
         private weak var paneZoomKeyboardOwner: AnyObject?
-        private var overlayOwnsKeyboard: Bool {
+        var overlayOwnsKeyboard: Bool {
             sceneOverlayOwnsKeyboard || paneZoomKeyboardOwner != nil
         }
 
@@ -2530,6 +2530,9 @@ extension Ghostty {
             let twoFingerLongPressDuration = TwoFingerLongPressSetting.storedDuration()
             twoFingerLongPressGesture?.minimumPressDuration = max(twoFingerLongPressDuration, 0.1)
             twoFingerLongPressGesture?.isEnabled = scrollMode && twoFingerLongPressDuration > 0
+            #if !targetEnvironment(macCatalyst)
+            trackpadCursor?.layoutScrollStrip()
+            #endif
             applyTrackpadTabSwipeMode()
         }
 
@@ -4371,6 +4374,7 @@ extension Ghostty {
             #if os(iOS) && !targetEnvironment(macCatalyst)
             guard iPadVisorController.permitsFocus(self) else { return false }
             #endif
+            guard !rexGatewayDialogOwnsKeyboard else { return false }
             if !isFirstResponder { invalidateWritingAssistance(resetDocument: true) }
             refreshWritingAssistanceTraits()
             // Gate: while a keyboard-owning overlay (tab sidebar, connection
@@ -4418,8 +4422,6 @@ extension Ghostty {
             // keyboard never flashes on tab switch or overlay dismissal.
             keyboardAccessoryController?.activateTouchKeyboardState()
             keyboardAccessoryController?.reconcileWithHideIntent()
-            // After claiming the window's keyboard, so its placement is this pane's.
-            refreshKeyboardAppearance()
 
             // Tmux focus reconciliation may reassert focus on the current
             // responder. Its input session is already installed.
@@ -4427,6 +4429,8 @@ extension Ghostty {
             if isFirstResponder {
                 result = true
             } else {
+                // After claiming the window's keyboard, so its placement is this pane's.
+                keyboardAppearance = resolvedKeyboardAppearance
                 result = super.becomeFirstResponder()
             }
             if !result, aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
@@ -4549,7 +4553,6 @@ extension Ghostty {
         private var pendingInputViewReload = false
 
         override func reloadInputViews() {
-            refreshKeyboardAppearance()
             // UIKit has nothing to reload for an inactive or detached
             // responder. More importantly, iPadOS 27 may still have another
             // field's remote-keyboard placeholder installed during a responder
@@ -4578,6 +4581,7 @@ extension Ghostty {
                 return
             }
             pendingInputViewReload = false
+            keyboardAppearance = resolvedKeyboardAppearance
             super.reloadInputViews()
         }
 
@@ -4597,6 +4601,7 @@ extension Ghostty {
                 return
             }
             pendingInputViewReload = false
+            keyboardAppearance = resolvedKeyboardAppearance
             super.reloadInputViews()
         }
 #endif
@@ -4678,21 +4683,22 @@ extension Ghostty {
         var mathExpressionCompletionType: UITextMathExpressionCompletionType = .no
         var writingToolsBehavior: UIWritingToolsBehavior = .none
         var keyboardType: UIKeyboardType = .default
+        // Keep the last appearance handed to UIKit until an input session is
+        // installed or reloaded, so a deferred change remains detectable.
         var keyboardAppearance: UIKeyboardAppearance = .default
 
         /// Under the terminal keyboard in Glass Bar, UIKit's backdrop takes the terminal
         /// theme's lightness, as the keys on it do. Apple's keyboard keeps the system's.
-        func refreshKeyboardAppearance() {
+        var resolvedKeyboardAppearance: UIKeyboardAppearance {
             #if !targetEnvironment(macCatalyst) && !os(visionOS)
-            var appearance = UIKeyboardAppearance.default
             if keyboardAccessoryController?.touchKeyboardDocksGlass == true,
                SettingsStore.shared.value(Settings.Keyboard.touchThemeAware),
                let colors = touchKeyboardThemeColors,
                let surface = EffectiveSurface.resolve(backgroundHex: colors.background) {
-                appearance = surface.isLight ? .light : .dark
+                return surface.isLight ? .light : .dark
             }
-            if keyboardAppearance != appearance { keyboardAppearance = appearance }
             #endif
+            return .default
         }
 
         #if targetEnvironment(macCatalyst)

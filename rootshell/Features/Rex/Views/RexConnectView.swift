@@ -39,6 +39,12 @@ struct RexConnectView: View {
         List {
             if RexEndpoint.localSocket(path: nil).isAvailable {
                 Section {
+                    row(title: "rootplex",
+                        detail: String(localized: "The rootplex server running on this Mac"),
+                        symbol: "desktopcomputer") {
+                        onConnect(.localRootplex)
+                    }
+                    .themedRow()
                     row(title: String(localized: "This Mac", comment: "Rex server on the same Mac"),
                         detail: String(localized: "The Rex server running on this Mac", comment: "Rex connect row detail"),
                         symbol: "desktopcomputer") {
@@ -148,7 +154,7 @@ struct RexConnectView: View {
 
     private func forgetTailnet(_ url: URL) {
         RexTailnetServerStore.remove(url)
-        RexLastSessionStore.setSessionID(nil, for: RexEndpoint.tailnet(url: url).storeKey)
+        RexSessionStore.forget(RexEndpoint.tailnet(url: url).storeKey)
         reload()
     }
 
@@ -157,7 +163,7 @@ struct RexConnectView: View {
         forgetCandidate = nil
         do {
             try RexPairingStore.remove(id: server.id)
-            RexLastSessionStore.setSessionID(nil, for: RexEndpoint.paired(id: server.id, name: server.name).storeKey)
+            RexSessionStore.forget(RexEndpoint.paired(id: server.id, name: server.name).storeKey)
             storeError = nil
         } catch {
             storeError = (error as? LocalizedError)?.errorDescription
