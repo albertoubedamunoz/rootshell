@@ -40,6 +40,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case newTabAction
     case multiplexerTabCloseAction
     case keyboardShortcuts
+    case keyRepeat
     case modTap
     case gestureHelp
     case swipeGestures
@@ -245,6 +246,9 @@ extension SettingsSearchDestination {
         case .keyboardShortcuts:
             Meta(section: .terminal, title: String(localized: "Keyboard Shortcuts"), systemImage: "command",
                  keywords: ["keybinds", "hotkeys", "category", "keybind editor", "reset"])
+        case .keyRepeat:
+            Meta(section: .terminal, title: String(localized: "Key Repeat"), systemImage: "repeat",
+                 keywords: ["repeat", "delay", "rate", "hold", "held key", "hardware keyboard", "autorepeat", "typematic", "speed"])
         case .modTap:
             Meta(section: .terminal, title: String(localized: "Mod-Tap Keys"), systemImage: "hand.tap",
                  keywords: ["caps lock", "modifier", "tap hold", "escape", "rules", "threshold", "input source", "hold"])
@@ -693,6 +697,12 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("window-duo-top-tabs", String(localized: "Show Top Tabs Behind Camera"), in: .windowTabBar,
                 keywords: ["duo", "front display", "camera", "top tabs", "hide tabs"],
                 available: SearchBuild.supportsDuoLayout),
+            row("window-duo-tabs-in-rail", String(localized: "Duo Tabs in Side Rail"), in: .windowTabBar,
+                keywords: ["duo", "inner display", "side rail", "vertical tabs", "tab list"],
+                available: SearchBuild.supportsDuoLayout),
+            row("window-duo-hide-rail", String(localized: "Hide Duo Side Rail in Full Screen"), in: .windowTabBar,
+                keywords: ["duo", "inner display", "side rail", "full screen", "full width"],
+                available: SearchBuild.supportsDuoLayout),
             row("window-tab-shortcuts", String(localized: "Show Tab Shortcuts"), in: .windowTabBar,
                 keywords: ["tab numbers", "cmd number"]),
             row("window-group-menu", String(localized: "Show Group Menu"), in: .windowTabBar,
@@ -713,6 +723,12 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["title lines", "wrap"], available: onPhone),
             row("window-sidebar-title-lines", String(localized: "Sidebar Title Lines"), in: .windowTabSwitcher,
                 keywords: ["title lines", "wrap"], available: !onPhone),
+            row("window-sidebar-text-size", String(localized: "Sidebar Text Size"), in: .windowTabSwitcher,
+                keywords: ["sidebar", "switcher", "font size", "text size", "large controls"]),
+            row("window-sidebar-density", String(localized: "Sidebar Row Density"), in: .windowTabSwitcher,
+                keywords: ["sidebar", "switcher", "density", "compact", "dense", "row height"]),
+            row("window-sidebar-agent-rows", String(localized: "Sidebar Agent Rows"), in: .windowTabSwitcher,
+                keywords: ["sidebar", "switcher", "agent", "card", "one line", "two lines"]),
             row("window-tabs-in-titlebar", String(localized: "Tabs in Title Bar"), in: .windowTabBar,
                 keywords: ["titlebar", "tabs"], available: isCatalyst),
             row("window-hide-titlebar", String(localized: "Hide Title Bar"), in: .windowTabBar,
@@ -830,6 +846,12 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["toolbar", "keyboard dismissed", "keep visible"], available: isTouch),
             row("toolbar-hardware-keyboard", String(localized: "Show Toolbar with Hardware Keyboard"), in: .terminal, icon: "keyboard.badge.ellipsis",
                 keywords: ["toolbar", "hardware keyboard", "docked"], available: isTouch),
+            row("key-repeat-delay", String(localized: "Delay Until Repeat"), in: .keyRepeat, icon: "timer",
+                keywords: ["key repeat", "hold", "delay", "hardware keyboard", "milliseconds"]),
+            row("key-repeat-rate", String(localized: "Repeat Rate"), in: .keyRepeat,
+                keywords: ["key repeat", "speed", "rate", "per second", "hardware keyboard", "fast", "slow"]),
+            row("key-repeat-on-screen", String(localized: "Terminal Keyboard and Toolbar Key Repeat"), in: .keyRepeat, icon: "hand.tap",
+                keywords: ["on-screen", "toolbar keys", "arrow pad", "terminal keyboard", "delete", "hold", "repeat"], available: isTouch),
             row("option-key-as-alt", String(localized: "Option Key as Alt"), in: .terminal, icon: "option",
                 keywords: ["meta", "modifier", "keyboard"]),
 
@@ -1325,6 +1347,8 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         MultiplexerTabCloseActionPickerView()
     case .keyboardShortcuts:
         KeyboardShortcutsSettingsView()
+    case .keyRepeat:
+        KeyRepeatSettingsView()
     case .modTap:
         ModTapSettingsView()
     case .gestureHelp:

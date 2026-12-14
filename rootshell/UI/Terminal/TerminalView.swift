@@ -927,6 +927,9 @@ extension Ghostty {
         /// Timestamp of last space insertion for double-space-for-period detection
         private var lastSpaceInsertTime: Date?
 
+        /// Arrows sent for a keyboard's own caret move, which the document already tracks.
+        var isSendingKeyboardExtensionCaretMove = false
+
         /// Last URL detected by Ghostty's mouse-over-link action (set synchronously by probe)
         var lastProbedLinkURL: String?
 
@@ -2819,6 +2822,9 @@ extension Ghostty {
 
         private func setupKeyboard() {
             keyboardAccessoryController.setupKeyboard(delegate: self)
+            #if os(iOS) && !targetEnvironment(macCatalyst)
+            Self.observeSystemKeyboardDismissal()
+            #endif
             setupInputModeObserver()
             setupModTapInterceptorCallbacks()
         }
@@ -4513,6 +4519,12 @@ extension Ghostty {
                 #else
                 EffectManager.shared.scheduleCoalescedKeyboardToolbarLayoutChanged()
                 #endif
+                #if os(iOS) && !targetEnvironment(macCatalyst)
+                if isLogicallyFocused {
+                    Self.lastResignedTerminal = self
+                    Self.lastResignedAt = .now
+                }
+                #endif
             }
 
             // Sync Ghostty surface focus when UIKit resigns us
@@ -4534,6 +4546,41 @@ extension Ghostty {
 
             return result
         }
+
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        /// The focused terminal that last gave up first responder, and when.
+        /// Apple's keyboard hide key resigns the responder, then announces
+        /// the dismissal a few milliseconds later.
+        private static weak var lastResignedTerminal: TerminalView?
+        private static var lastResignedAt: ContinuousClock.Instant?
+
+        /// Posted by UIKit only for a dismissal the user asked the keyboard for.
+        private static let systemKeyboardDismissalObserver: NSObjectProtocol =
+            NotificationCenter.default.addObserver(
+                forName: Notification.Name("UIKeyboardPrivateDidRequestDismissalNotification"),
+                object: nil, queue: nil
+            ) { _ in
+                MainActor.assumeIsolated {
+                    guard let terminal = lastResignedTerminal,
+                          let resignedAt = lastResignedAt,
+                          resignedAt.duration(to: .now) < .milliseconds(500) else { return }
+                    lastResignedTerminal = nil
+                    terminal.keepKeyboardHiddenAfterSystemDismissal()
+                }
+            }
+
+        static func observeSystemKeyboardDismissal() {
+            _ = systemKeyboardDismissalObserver
+        }
+
+        /// Apple's hide key acts as the toolbar's: focus returns without the
+        /// keys, so the first touch of a scroll cannot bring them back.
+        private func keepKeyboardHiddenAfterSystemDismissal() {
+            guard lostFocusOutsideWindow else { return }
+            keyboardAccessoryController?.recordSystemKeyboardDismissal()
+            _ = becomeFirstResponder()
+        }
+        #endif
 
 #if !os(visionOS)
         override var inputAccessoryView: UIView? {
@@ -4720,21 +4767,22 @@ extension Ghostty {
             case 0x08, 0x7F:
                 return .deleteBackward
             case 0x1C:
-                return .arrow(catalystArrowSequence(.keyboardLeftArrow))
+                return .arrow(arrowSequence(.keyboardLeftArrow))
             case 0x1D:
-                return .arrow(catalystArrowSequence(.keyboardRightArrow))
+                return .arrow(arrowSequence(.keyboardRightArrow))
             case 0x1E:
-                return .arrow(catalystArrowSequence(.keyboardUpArrow))
+                return .arrow(arrowSequence(.keyboardUpArrow))
             case 0x1F:
-                return .arrow(catalystArrowSequence(.keyboardDownArrow))
+                return .arrow(arrowSequence(.keyboardDownArrow))
             case 0x00..<0x20, 0x80...0x9F:
                 return .other(UInt8(scalar.value))
             default:
                 return nil
             }
         }
+        #endif
 
-        private func catalystArrowSequence(_ keyCode: UIKeyboardHIDUsage) -> String {
+        func arrowSequence(_ keyCode: UIKeyboardHIDUsage) -> String {
             let appMode = surface.map { ghostty_surface_cursor_key_mode($0) } ?? false
             switch keyCode {
             case .keyboardUpArrow:
@@ -4749,7 +4797,6 @@ extension Ghostty {
                 return ""
             }
         }
-        #endif
         
         func resetDoubleSpaceTracking() { lastSpaceInsertTime = nil }
 
@@ -4829,6 +4876,7 @@ extension Ghostty {
             if dictationDeliveryDepth == 0, correctionContext.plainTextClosesDictation(text) {
                 endDictationSession()
             }
+            if handleThirdPartyKeyboardInsert(text) { return }
             let assistanceEligible = refreshWritingAssistanceTraits()
             if consumeWritingAssistanceSelection(with: text) { return }
             var finalText = text.precomposedStringWithCanonicalMapping
@@ -4879,12 +4927,6 @@ extension Ghostty {
             // Apply dictation auto-corrections (e.g., "shell pipe" → "|")
             finalText = applyDictationReplacements(finalText)
 
-            if activeKeyboardModifiers.isEmpty,
-               virtualModTapModifier == nil,
-               handleThirdPartyKeyboardInsert(finalText) {
-                return
-            }
-
             // Notify that input was received (for scroll-to-bottom behavior)
             NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
 
@@ -4924,6 +4966,11 @@ extension Ghostty {
                 return
             }
             lastSpaceInsertTime = (finalText == " ") ? Date() : nil
+            #endif
+
+            #if targetEnvironment(macCatalyst)
+            if activeKeyboardModifiers.isEmpty, virtualModTapModifier == nil,
+               !acceptHardwareText(finalText) { return }
             #endif
 
             // Track what iOS sent us for UITextInput position tracking.
@@ -5105,6 +5152,7 @@ extension Ghostty {
                 return
             }
 
+            guard acceptHardwareText("\u{7f}", deleting: true) else { return }
             // Reset double-space tracking to avoid false triggers after backspace
             lastSpaceInsertTime = nil
 
@@ -6670,7 +6718,7 @@ extension Ghostty.TerminalView {
     ) -> Bool {
         noteUserInput(endsOneShotKeyboard: action != .release)
         endDictationSession()
-        invalidateWritingAssistance()
+        invalidateWritingAssistance(resetDocument: unattributedInputLosesCaret)
         // Covered herdr gateway: Ghostty would encode straight into the hidden
         // shell. Escape already detached upstream; swallow the rest as handled.
         if coversGatewayShell { return true }
@@ -6935,7 +6983,7 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
         NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
         noteUserInput()
         endDictationSession()
-        invalidateWritingAssistance()
+        invalidateWritingAssistance(resetDocument: unattributedInputLosesCaret)
         if let state = herdrEndpointPane {
             emitAfterDictation { _ in state.sendText(String(decoding: data, as: UTF8.self)) }
             return

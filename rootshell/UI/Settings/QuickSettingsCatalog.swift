@@ -298,7 +298,9 @@ enum QuickSettingsCatalog {
             toggle(Settings.Tabs.exposeShowsCaptions),
             toggle(Settings.Tabs.programIcons),
             toggle(Settings.Sidebar.autoHideOnSelect),
-            toggle(Settings.Sidebar.largeControls),
+            number(Settings.Sidebar.textSize, SidebarTextSize.range),
+            choices(Settings.Sidebar.density, label: { $0.displayName }),
+            choices(Settings.Sidebar.agentRowStyle, label: { $0.displayName }),
             integer(Settings.Sidebar.rowLines, 1...3),
         ]
         #if os(iOS) && !targetEnvironment(macCatalyst)
@@ -312,6 +314,14 @@ enum QuickSettingsCatalog {
                             ? nil : String(localized: "Choose Behind Camera first.")
                     }
                     .annotated(String(localized: "Text behind the camera will be hidden.")),
+                toggle(Settings.Tabs.duoInnerTabsInRail)
+                    .annotated(String(localized: "Applies to Duo's inner display when open.")),
+                toggle(Settings.Tabs.duoInnerHidesRailInFullScreen)
+                    .requiring {
+                        SettingsStore.shared.get(Settings.Window.fullScreenMode)
+                            ? nil : String(localized: "Turn on Full Screen first.")
+                    }
+                    .annotated(String(localized: "Applies to Duo's inner display when open.")),
             ]
         }
         if #available(iOS 27.0, *) {

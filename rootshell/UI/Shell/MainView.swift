@@ -396,10 +396,9 @@ struct MainView: View {
     /// No effect on phone/visionOS (those always dismiss) or in pinned/docked mode.
     @Setting(Settings.Sidebar.autoHideOnSelect) var tabSidebarAutoHideOnSelect
 
-    /// Mirror of the tab sidebar's control-density setting so the docked
-    /// column's resize floor (`TabSidebarLayout.dockedMinWidth`) widens when the
-    /// user switches to large controls (default: large on phone, compact else).
-    @Setting(Settings.Sidebar.largeControls) var tabSidebarLargeControls
+    /// Mirror of the tab sidebar's text size so the docked column's resize
+    /// floor (`TabSidebarLayout.dockedMinWidth`) widens as the text grows.
+    @Setting(Settings.Sidebar.textSize) var tabSidebarTextSize
 
     /// User-resizable width of the docked (pinned) tab sidebar column. Local
     /// `@State` drives layout live during a divider drag; the value is
@@ -511,6 +510,7 @@ struct MainView: View {
             // theme and re-extract UIColor RGB components. See
             // `ResolvedTabBarTheme` doc for details.
             let resolvedTheme = resolvedTabBarTheme()
+            let tabRailInsets = showKeyboardChooser ? nil : workspace.tabRailInsets
             ZStack {
                 // Full-bleed backgrounds
                 fullBleedBackground(geometry: geometry, theme: resolvedTheme)
@@ -689,6 +689,13 @@ struct MainView: View {
                 )
                 #endif
 
+                #if !targetEnvironment(macCatalyst) && !os(visionOS)
+                if let tabRailInsets {
+                    duoTabRail(geometry: geometry, workspace: workspace,
+                               colorScheme: resolvedTheme.isLight ? .light : .dark)
+                        .padding(tabRailInsets)
+                }
+                #endif
             } // ZStack
 #if targetEnvironment(macCatalyst)
             .overlay(alignment: .top) {
@@ -700,7 +707,8 @@ struct MainView: View {
                 // Pass the TabModel (class reference, structural under Observation),
                 // not the title — keeps the title read inside the overlay's body
                 // so per-tab title mutations don't invalidate MainView.body.
-                if tabIndicator.isShowing && !showsHorizontalTabs && terminals.indices.contains(selectedTabIndex) {
+                if tabIndicator.isShowing && !showsHorizontalTabs && tabRailInsets == nil
+                    && terminals.indices.contains(selectedTabIndex) {
                     // Position/count/shortcut reflect navigable tabs; hidden
                     // tmux windows are skipped, and grouped mode scopes this
                     // to the active group.
