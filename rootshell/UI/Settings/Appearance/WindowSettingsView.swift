@@ -262,6 +262,17 @@ struct WindowTabBarSettingsView: View {
                 } header: {
                     Text("Duo Inner Display")
                 }
+
+                Section {
+                    SettingDescribedToggle(
+                        Settings.Tabs.duoFullScreenOnRailOverflow,
+                        title: "Full Screen on Overflow",
+                        description: "Temporarily hides the clock and Live Activities when side rail buttons don’t fit. Turn this off to let buttons move into the overflow menu instead."
+                    )
+                    .themedRow()
+                } header: {
+                    Text("Duo Side Rail")
+                }
             }
             #endif
 
@@ -677,6 +688,7 @@ struct WindowTabSwitcherSettingsView: View {
     @Setting(Settings.Sidebar.translucent) private var tabSidebarTranslucent
     @Setting(Settings.Sidebar.rowLines) private var tabSidebarRowLines
     @Setting(Settings.Sidebar.textSize) private var tabSidebarTextSize
+    @Setting(Settings.Sidebar.buttonSize) private var tabSidebarButtonSize
     @Setting(Settings.Sidebar.density) private var tabSidebarDensity
     @Setting(Settings.Sidebar.agentRowStyle) private var tabSidebarAgentRowStyle
     @Setting(Settings.Sidebar.autoHideOnSelect) private var autoHideOnSelect
@@ -761,6 +773,21 @@ struct WindowTabSwitcherSettingsView: View {
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                     }
+                }
+                .padding(.vertical, 4)
+                .themedRow()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Button Size")
+                            .settingRow(Settings.Sidebar.buttonSize)
+                        Spacer()
+                        Text("\(Int(tabSidebarButtonSize.rounded())) pt")
+                            .foregroundColor(.secondary)
+                            .monospacedDigit()
+                    }
+                    SidebarButtonSizeSlider(size: $tabSidebarButtonSize)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
                 .themedRow()

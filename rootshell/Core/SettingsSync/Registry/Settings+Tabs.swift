@@ -69,6 +69,12 @@ nonisolated enum SidebarTextSize {
     static let large = 17.0
 }
 
+/// Preferred size of a top-row button in points.
+nonisolated enum SidebarButtonSize {
+    static let range: ClosedRange<Double> = 16...44
+    static let standard = 28.0
+}
+
 /// Vertical padding of the tab sidebar's rows.
 nonisolated enum SidebarDensity: String, CaseIterable, Sendable {
     case dense
@@ -146,6 +152,9 @@ nonisolated extension Settings {
         static let duoInnerTabsInRail = SettingKey(
             "duoInnerTabsInRail", default: false, group: .tabs, policy: .deviceOnly,
             title: String(localized: "Duo Tabs in Side Rail", comment: "Setting title"))
+        static let duoFullScreenOnRailOverflow = SettingKey(
+            "duoFullScreenOnRailOverflow", default: true, group: .tabs, policy: .deviceOnly,
+            title: String(localized: "Full Screen on Duo Side Rail Overflow", comment: "Setting title"))
         static let duoInnerHidesRailInFullScreen = SettingKey(
             "duoInnerHidesRailInFullScreen", default: false, group: .tabs, policy: .deviceOnly,
             title: String(localized: "Hide Duo Side Rail in Full Screen", comment: "Setting title"))
@@ -206,7 +215,7 @@ nonisolated extension Settings {
         static let all: [AnySettingDefinition] = [
             newTabAction.erased, barHidden.erased, barPosition.erased, barAnimationsDisabled.erased, topTabStyle.erased, compactPillSpacing.erased,
             duoFrontDisplayMode.erased, duoTerminalWideView.erased, duoBehindCameraShowsTabs.erased,
-            duoInnerTabsInRail.erased, duoInnerHidesRailInFullScreen.erased,
+            duoFullScreenOnRailOverflow.erased, duoInnerTabsInRail.erased, duoInnerHidesRailInFullScreen.erased,
             showScopeMenu.erased, scopeMenuSize.erased, showShortcutIndicators.erased, exposeShowsCaptions.erased, programIcons.erased, exposeZoom.erased,
             hoverPreviews.erased, hoverPreviewActivation.erased, hoverPreviewZoom.erased,
             openInFolderRecents.erased, openInFolderPlacement.erased,
@@ -221,12 +230,17 @@ nonisolated extension Settings {
         static let rowLines = SettingKey(
             "tabSidebarRowLines", default: 1, group: .sidebar, configKey: "tab-sidebar-row-lines", range: 1...10,
             title: String(localized: "Sidebar Title Lines", comment: "Setting title"))
-        /// Title size in points; every other sidebar size follows it.
+        /// Title size in points, also used to scale the list and search field.
         static let textSize = SettingKey(
             "tabSidebarTextSize", default: SettingsPlatform.isPhone ? SidebarTextSize.large : SidebarTextSize.standard,
             group: .sidebar, policy: .localByDefault,
             configKey: "tab-sidebar-text-size", range: SidebarTextSize.range,
             title: String(localized: "Sidebar Text Size", comment: "Setting title"))
+        static let buttonSize = SettingKey(
+            "tabSidebarButtonSize", default: SettingsPlatform.isPhone ? SidebarButtonSize.range.upperBound : SidebarButtonSize.standard,
+            group: .sidebar, policy: .localByDefault,
+            configKey: "tab-sidebar-button-size", range: SidebarButtonSize.range,
+            title: String(localized: "Sidebar Button Size", comment: "Setting title"))
         static let density = SettingKey(
             "tabSidebarDensity", default: SidebarDensity.comfortable, group: .sidebar, policy: .localByDefault,
             configKey: "tab-sidebar-density",
@@ -254,7 +268,7 @@ nonisolated extension Settings {
             title: String(localized: "Collapsed Tab Groups", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            autoHideOnSelect.erased, rowLines.erased, textSize.erased, density.erased, agentRowStyle.erased,
+            autoHideOnSelect.erased, rowLines.erased, textSize.erased, buttonSize.erased, density.erased, agentRowStyle.erased,
             pinned.erased, translucent.erased,
             dockedWidth.erased, collapsedGateways.erased, collapsedGroups.erased,
         ]

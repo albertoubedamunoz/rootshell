@@ -1723,6 +1723,10 @@ extension Ghostty.TerminalView {
     /// A key release passes `endsOneShotKeyboard: false`: it may belong to a
     /// press made before the one-shot keyboard opened.
     func noteUserInput(endsOneShotKeyboard: Bool = true) {
+        if endsOneShotKeyboard, let model = revealedGatewayModel {
+            revealedGatewayModel = nil
+            model.userDidInteractWithGateway(tabID: containingTabID)
+        }
         guard !dictationDelivering else { return }
         userInputGeneration &+= 1
         if endsOneShotKeyboard {
@@ -3199,7 +3203,7 @@ extension Ghostty.TerminalView: UIContextMenuInteractionDelegate {
         let titleMenu = UIMenu(title: "", options: .displayInline, children: [changeTitle])
         menuItems.append(titleMenu)
 
-        return UIMenu(title: "", children: menuItems)
+        return UIMenu.contextMenuWithImages(children: menuItems)
     }
 
     /// tmux pane manipulation section of the context menu: zoom toggle, swap,

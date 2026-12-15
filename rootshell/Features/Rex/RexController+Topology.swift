@@ -42,16 +42,8 @@ extension RexController {
         orderTabs(of: view)
 
         let selectionIsGateways = tabsModel.selectedTabID == nil || tabsModel.selectedTabID == gatewayTabID
-        if let restored = restoreSelectedWindowID {
-            // A relaunch waits for the window that was selected rather than
-            // settling on another session's active one.
-            if let tab = tabs[restored] {
-                restoreSelectedWindowID = nil
-                if selectionIsGateways {
-                    tabsModel.selectedTabID = tab.id
-                    tabsModel.pendingScrollToTabID = tab.id
-                }
-            }
+        if restoreSelectedWindowID != nil {
+            selectRestoredWindowIfReady()
         } else if selectActive, first, let active = view.activeWindowId, let tab = tabs[active], selectionIsGateways {
             // The server's active window is followed only when the session
             // is first shown; after that the selection is this window's own.
@@ -64,6 +56,14 @@ extension RexController {
             tabsModel.pendingScrollToTabID = tab.id
         }
         refreshGatewayGroup()
+    }
+
+    func selectRestoredWindowIfReady() {
+        guard let target = restoreSelectedWindowID, let tab = tabs[target],
+              let tabsModel, let gatewayTabID, tabsModel.selectedTabID == gatewayTabID,
+              tabsModel.tab(withID: tab.id) === tab else { return }
+        tabsModel.selectedTabID = tab.id
+        tabsModel.pendingScrollToTabID = tab.id
     }
 
     // MARK: - Tabs
@@ -289,12 +289,12 @@ extension RexController {
         guard !staleTabs.isEmpty else { return }
         let removed = Set(staleTabs.values.map(\.id))
         let selected = tabsModel.selectedTabID
-        let neighbor = selected.flatMap { removed.contains($0) ? tabsModel.groupedCloseNeighbor(for: $0) : nil }
+        let successorID = tabsModel.selectionAfterRemovingTabs(removed)
         tabsModel.tabs.removeAll { removed.contains($0.id) }
         for windowID in staleTabs.keys { tabs.removeValue(forKey: windowID) }
         if let selected, removed.contains(selected) {
             let visible = tabsModel.tabs.filter { !$0.isHiddenTmuxWindow }
-            tabsModel.selectedTabID = visible.first(where: { $0.id == neighbor })?.id
+            tabsModel.selectedTabID = visible.first(where: { $0.id == successorID })?.id
                 ?? visible.first(where: { $0.rexGatewayUUID == gatewayUUID && $0.isRexWindow })?.id
                 ?? gatewayTabID
                 ?? visible.first?.id

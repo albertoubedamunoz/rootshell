@@ -148,7 +148,7 @@ extension SettingsSearchDestination {
                  keywords: ["icon", "alternate icon", "home screen", "colorway", "radical of the unknown"])
         case .theme:
             Meta(section: .appearance, title: String(localized: "Theme"), systemImage: "paintpalette",
-                 keywords: ["colors", "terminal theme", "day", "night", "light", "dark", "match system"])
+                 keywords: ["colors", "terminal theme", "static", "day", "night", "light", "dark", "match system"])
         case .font:
             Meta(section: .appearance, title: String(localized: "Font"), systemImage: "textformat",
                  keywords: ["typeface", "size", "ligatures", "smoothing", "blending"])
@@ -660,7 +660,7 @@ struct SettingsSearchEntry: Identifiable, Hashable {
         return [
             // MARK: Theme
             row("theme-match-system", String(localized: "Match System Theme"), in: .theme, icon: "circle.lefthalf.filled",
-                keywords: ["day night", "automatic", "system appearance", "light dark"]),
+                keywords: ["static", "day & night", "day night", "automatic", "system appearance", "light dark"]),
             row("theme-create", String(localized: "Create Theme"), in: .theme, icon: "paintbrush",
                 keywords: ["custom theme", "theme editor", "new theme"]),
             row("theme-import", String(localized: "Import Theme File"), in: .theme, icon: "square.and.arrow.down",
@@ -697,6 +697,9 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("window-duo-top-tabs", String(localized: "Show Top Tabs Behind Camera"), in: .windowTabBar,
                 keywords: ["duo", "front display", "camera", "top tabs", "hide tabs"],
                 available: SearchBuild.supportsDuoLayout),
+            row("window-duo-rail-overflow", String(localized: "Full Screen on Duo Side Rail Overflow"), in: .windowTabBar,
+                keywords: ["duo", "side rail", "full screen", "overflow", "live activities", "clock"],
+                available: SearchBuild.supportsDuoLayout),
             row("window-duo-tabs-in-rail", String(localized: "Duo Tabs in Side Rail"), in: .windowTabBar,
                 keywords: ["duo", "inner display", "side rail", "vertical tabs", "tab list"],
                 available: SearchBuild.supportsDuoLayout),
@@ -725,6 +728,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["title lines", "wrap"], available: !onPhone),
             row("window-sidebar-text-size", String(localized: "Sidebar Text Size"), in: .windowTabSwitcher,
                 keywords: ["sidebar", "switcher", "font size", "text size", "large controls"]),
+            row("window-sidebar-button-size", String(localized: "Sidebar Button Size"), in: .windowTabSwitcher,
+                keywords: ["sidebar", "switcher", "toolbar", "buttons", "tap targets"]),
             row("window-sidebar-density", String(localized: "Sidebar Row Density"), in: .windowTabSwitcher,
                 keywords: ["sidebar", "switcher", "density", "compact", "dense", "row height"]),
             row("window-sidebar-agent-rows", String(localized: "Sidebar Agent Rows"), in: .windowTabSwitcher,
@@ -1068,6 +1073,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["mosh", "prediction"]),
             row("roam-alternate-screen", String(localized: "Use Alternate Screen"), in: .roam,
                 keywords: ["mosh", "alt screen", "alternate"]),
+            row("roam-mosh-ports", String(localized: "Mosh UDP Port Range"), in: .roam,
+                keywords: ["mosh", "udp", "port range", "60000"]),
             row("roam-transport", String(localized: "Default Transport"), in: .roam,
                 keywords: ["tssh", "transport", "udp", "tcp"]),
             row("roam-discard-offline", String(localized: "Discard Input While Offline"), in: .roam,

@@ -28,7 +28,15 @@ extension HerdrController {
         defer { AgentAttentionCenter.shared.endTopologyBatch() }
         let isInitialSnapshot = !hasProcessedInitialSnapshot
         let isLocalRecovery = gateway?.restoredLocalMultiplexerAttachment?.isHerdrControl == true
-        let maySelectInitialTab = tabsModel.maySelectInitialMultiplexerTab(gatewayTabID: gatewayTabID)
+        let declined = tabsModel.cancelledHerdrRestoreOwner == gatewayUUID
+        if declined { tabsModel.cancelledHerdrRestoreOwner = nil }
+        let keepGateway = (isLocalRecovery || declined) && gatewayTabID != nil
+            && tabsModel.selectedTabID == gatewayTabID && tabsModel.pendingHerdrSelection?.gatewayTerminalUUID != gatewayUUID
+        if keepGateway, let gatewayTabID {
+            didAutoHideGateway = true
+            tabsModel.tab(withID: gatewayTabID)?.pendingHiddenTmuxGatewayRestore = false
+        }
+        let maySelectInitialTab = !keepGateway && tabsModel.maySelectInitialMultiplexerTab(gatewayTabID: gatewayTabID)
         hasProcessedInitialSnapshot = true
         if !snapshot.tabs.isEmpty { newTabError = nil }
         workspaces = Dictionary(uniqueKeysWithValues: snapshot.workspaces.map { ($0.workspace_id, $0) })
@@ -495,7 +503,7 @@ extension HerdrController {
         let selectedID = tabsModel.selectedTabID
         let followsPaneMove = paneMoveSelectionRevision == tabsModel.selectionRevision
         let removesSelection = selectedID.map { removedIDs.contains($0) } ?? false
-        let neighbor = removesSelection ? selectedID.flatMap { tabsModel.groupedCloseNeighbor(for: $0) } : nil
+        let successorID = tabsModel.selectionAfterRemovingTabs(removedIDs)
         for (paneId, _) in paneInfos where !paneIds.contains(paneId) {
             paneInfos.removeValue(forKey: paneId)
         }
@@ -528,12 +536,12 @@ extension HerdrController {
             let visible = tabsModel.tabs.filter { !$0.isHiddenTmuxWindow }
             let replacement = tabs.isEmpty ? gatewayTabID : nil
             tabsModel.selectedTabID = replacement
-                ?? visible.first(where: { $0.id == neighbor })?.id
+                ?? visible.first(where: { $0.id == successorID })?.id
                 ?? visible.first(where: { $0.owningGatewayTerminalUUID == gatewayUUID })?.id
                 ?? visible.first?.id
             tabsModel.pendingScrollToTabID = tabsModel.selectedTabID
             // Closing the emptied source tab is part of the move. Its
-            // automatic neighbor selection must not cancel following the
+            // automatic tab selection must not cancel following the
             // moved pane; an intervening user selection still does.
             if followsPaneMove { paneMoveSelectionRevision = tabsModel.selectionRevision }
         }
@@ -858,7 +866,7 @@ extension HerdrController {
         let restored = tabsModel.pendingHerdrSelection.flatMap {
             $0.gatewayTerminalUUID == gatewayUUID ? $0 : nil
         }
-        if restored != nil { tabsModel.pendingHerdrSelection = nil }
+        if restored != nil { tabsModel.pendingProjection = nil }
         // The gateway tab was held off screen while its selection was pending.
         // Whatever gets selected below re-syncs; this covers staying put.
         defer { tabsModel.syncDisplayedTab() }

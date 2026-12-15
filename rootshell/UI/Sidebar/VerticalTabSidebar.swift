@@ -246,6 +246,7 @@ struct VerticalTabSidebar: View {
     #if !os(visionOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
+    @Environment(\.duoLayout) private var duoLayout
     @State private var panelHeight: CGFloat = 0
     @State private var scrollActivityBox = SidebarScrollActivityBox()
     let tabsModel: TabsModel
@@ -345,6 +346,7 @@ struct VerticalTabSidebar: View {
     @Setting(Settings.Tabs.barAnimationsDisabled) private var tabAnimationsDisabled
 
     @Setting(Settings.Sidebar.textSize) private var textSize
+    @Setting(Settings.Sidebar.buttonSize) private var buttonSize
     @Setting(Settings.Sidebar.density) private var density
     @Setting(Settings.Sidebar.agentRowStyle) private var agentRowStyle
     @Setting(Settings.Sidebar.rowLines) private var titleLines
@@ -784,13 +786,20 @@ struct VerticalTabSidebar: View {
         help: LocalizedStringKey? = nil,
         action: @escaping () -> Void
     ) -> some View {
+        // The toolbar scales independently of the list and its accessories.
+        let range = SidebarButtonSize.range
+        let size = buttonSize.isFinite ? buttonSize : Settings.Sidebar.buttonSize.defaultValue
+        let target = CGFloat(min(max(size, range.lowerBound), range.upperBound))
+        // Below 28 pt, keep symbols at half the button size. Above it, grow to 18 pt.
+        let standard = CGFloat(SidebarButtonSize.standard)
+        let iconSize = (target <= standard ? target / 2 : 14 + (target - standard) / 4).rounded()
         let button = Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: metrics.headerIconSize, weight: .medium))
+                .font(.system(size: iconSize, weight: .medium))
                 .foregroundColor(accentTint)
                 // Narrows before the row can outgrow a slim docked column.
-                .frame(minWidth: metrics.headerIconSize + 2, maxWidth: metrics.headerButtonTarget)
-                .frame(height: metrics.headerButtonTarget)
+                .frame(minWidth: iconSize + 2, maxWidth: target)
+                .frame(height: target)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -809,13 +818,12 @@ struct VerticalTabSidebar: View {
                 NotificationCenter.default.post(name: .toggleTabBar, object: nil)
             }
 
-            headerButton("textformat.size", help: "Text size and row layout") {
+            headerButton("textformat.size", help: "Text size, button size and row layout") {
                 showingAppearance = true
             }
             // UIKit-presented for the reason `AnchoredUsagePopover` gives.
             .background(AnchoredUsagePopover(isPresented: $showingAppearance) {
-                SidebarAppearancePopover(accentTint: accentTint)
-                    .themedSubSheet(sheetThemeColors)
+                SidebarAppearancePopover()
             })
 
             if canPin {
@@ -845,7 +853,8 @@ struct VerticalTabSidebar: View {
         .padding(.leading, 16)
         // List inset + row inset, to share the rows' trailing rail.
         .padding(.trailing, 16)
-        .padding(.top, 12)
+        // The grabber already separates the buttons from the display edge.
+        .padding(.top, usesCompactLayout && !isDocked && duoLayout.extendsTerminalToVerticalEdges ? 0 : 12)
         .padding(.bottom, 4)
     }
 
@@ -880,7 +889,7 @@ struct VerticalTabSidebar: View {
     // MARK: Search
 
     private func searchField(rows: [SidebarRow], proxy: ScrollViewProxy) -> some View {
-        let field = HStack(spacing: 6) {
+        HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: metrics.searchFontSize - 1))
                 .themedDetail()
@@ -970,14 +979,11 @@ struct VerticalTabSidebar: View {
         .padding(.leading, 14)
         .padding(.trailing, 4)
         .frame(height: metrics.searchBarHeight)
-
-        return Group {
-            if #available(iOS 26.0, macCatalyst 26.0, visionOS 26.0, *) {
-                field.glassEffect(.regular, in: Capsule())
-            } else {
-                field.background(.quaternary, in: Capsule())
-            }
-        }
+        .themedSurface(Color.primary.opacity(0.06))
+        .background(
+            Capsule()
+                .fill(Color.primary.opacity(0.06))
+        )
         .padding(.horizontal, 12)
     }
 
