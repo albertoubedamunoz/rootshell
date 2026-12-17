@@ -1589,9 +1589,12 @@ extension Ghostty {
         // UIKit may select a committed word before inserting its completion.
         // This is a local selection, never a remote cursor movement.
         var writingAssistanceSelection: TerminalTextRange?
+        /// A keyboard extension's selection ending at the caret, kept for the next delete or insert only.
+        var keyboardExtensionSelection: TerminalTextRange?
         var documentBuffer: String { correctionContext.document }
         var writingAssistanceMode = TerminalWritingAssistanceMode.off
         var writingAssistanceSource: String?
+        var lastWritingAssistanceInputMode: UITextInputMode?
         var writingAssistanceRequeryPending = false
         /// A document notification skipped under the secure-draw latch;
         /// replayed on didBecomeActive.
@@ -2625,7 +2628,8 @@ extension Ghostty {
             ) { [weak self] note in
                 let flags = note.userInfo?[ModifierFlagsMonitor.flagsKey] as? UInt ?? 0
                 MainActor.assumeIsolated {
-                    self?.syncLinkHoverCommandKey(mods: ModifierFlagsMonitor.ghosttyMods(flags))
+                    guard let self else { return }
+                    self.syncLinkHoverCommandKey(mods: self.logicalMouseModifiers(ModifierFlagsMonitor.ghosttyMods(flags)))
                 }
             }
             cancellables.insert(AnyCancellable { NotificationCenter.default.removeObserver(observer) })
@@ -4452,6 +4456,7 @@ extension Ghostty {
             if !result, aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
 
             if result {
+                MenuShortcutState.shared.setTerminalResponder(self, active: true)
                 // Consume the one-shot focus hint on EVERY successful
                 // acquisition, not just the syncFocusForWindowStateChange
                 // path. Bare becomeFirstResponder() callers (tab-close
@@ -4518,6 +4523,7 @@ extension Ghostty {
             keyboardAccessoryController?.cancelTouchKeyboardInteraction()
             let result = super.resignFirstResponder()
             if result {
+                MenuShortcutState.shared.setTerminalResponder(self, active: false)
                 if aiAgentSidebarOpen { setAIAgentOverlayActive(true) }
                 // Ownership ends only on a real focus loss. An incoming
                 // terminal has usually claimed the keyboard already, in which
@@ -4817,6 +4823,8 @@ extension Ghostty {
             // window before any of the early returns below: a suppressed
             // duplicate or a sentinel key is still the user typing.
             noteAlwaysOnDisplayInteraction()
+            let extensionSelection = keyboardExtensionSelection
+            keyboardExtensionSelection = nil
 
             // Sentinel key names are not text. Drop before any flag is consumed.
             if let sentinel = KeyCode.sentinelKey(for: text) {
@@ -4857,7 +4865,7 @@ extension Ghostty {
             // Option normally composes characters instead of acting as Alt.
             if heldOptionSide != .none, text.count == 1,
                TerminalCorrectionContext.isPrintable(text),
-               !inputController.controlCharacterPresses.isEmpty {
+               ModTapManager.shared.swapsCommandOption || !inputController.controlCharacterPresses.isEmpty {
                 return
             }
             #endif
@@ -4885,6 +4893,11 @@ extension Ghostty {
             syncDictationSessionWithSignals()
             if dictationDeliveryDepth == 0, correctionContext.plainTextClosesDictation(text) {
                 endDictationSession()
+            }
+            // Typing over a selection replaces it. Return, Tab and control keys
+            // never delete it: in a terminal that would run a shortened line.
+            if TerminalCorrectionContext.isPrintable(text), let count = keyboardExtensionDeletionCount(extensionSelection) {
+                deleteBeforeCaretForKeyboardExtension(count)
             }
             if handleThirdPartyKeyboardInsert(text) { return }
             let assistanceEligible = refreshWritingAssistanceTraits()
@@ -5144,13 +5157,15 @@ extension Ghostty {
             // Backspace must always reach the application's input editor, even
             // after correction invalidation.
             writingAssistanceSelection = nil
+            let extensionSelection = keyboardExtensionSelection
+            keyboardExtensionSelection = nil
             syncDictationSessionWithSignals()
             let assistanceEligible = refreshWritingAssistanceTraits()
             if handleKoreanCompositionDeleteIfNeeded() {
                 return
             }
 
-            if handleThirdPartyKeyboardDelete() {
+            if handleThirdPartyKeyboardDelete(extensionSelection) {
                 return
             }
 
