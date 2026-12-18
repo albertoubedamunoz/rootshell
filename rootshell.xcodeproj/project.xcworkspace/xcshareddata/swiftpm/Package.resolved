@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/fluidaudio-rootshell.git",
       "state" : {
-        "revision" : "bc3521103941a5e4b395604bc4402274210c68d8",
-        "version" : "0.17.4-rootshell.2"
+        "revision" : "942bd09058e151eb912f428a47ad384367c5c204",
+        "version" : "0.17.4-rootshell.3"
       }
     },
     {
@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/ghosttykit-rootshell.git",
       "state" : {
-        "revision" : "6f374a6828e0b1cf309eb8e6c216362074ae69dd",
-        "version" : "0.2.40"
+        "revision" : "32a63de09198b074f5e8947bf99b213992f9b9d5",
+        "version" : "0.2.41"
       }
     },
     {
@@ -78,8 +78,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/ios_system-rootshell.git",
       "state" : {
-        "revision" : "1bac1a4bfaf646977211ca9a46243b4b6d32d9ca",
-        "version" : "0.1.4"
+        "revision" : "c18ebd2f69c3a22f379875832bac37970548a6ba",
+        "version" : "0.1.5"
       }
     },
     {
@@ -96,8 +96,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/joe-rootshell.git",
       "state" : {
-        "revision" : "9469a6eb106cd8c730d60e50f2ed8e60884ef0eb",
-        "version" : "0.1.5"
+        "revision" : "fcbf4fd0ed6df9aa9f780b94481380f8957982e0",
+        "version" : "0.1.6"
       }
     },
     {
@@ -123,8 +123,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/libgit2-rootshell.git",
       "state" : {
-        "revision" : "ed3a4d8cc0ce153821917d4121ecfdd30221f3fb",
-        "version" : "0.1.6"
+        "revision" : "5df9a781f0792d79407afb83f91ec622c0514b99",
+        "version" : "0.1.7"
       }
     },
     {

@@ -559,6 +559,13 @@ nonisolated enum ShellConformanceTest {
              script: "f() { echo inner; }; f > \"$SHELLTEST_TMP/f\"; read y < \"$SHELLTEST_TMP/f\"; echo \"got:$y\"",
              expect: .exact("got:inner\n"), expectedExit: 0, xfail: true),
 
+        Case(id: "isolation.relative-operations",
+             script: #"PWD=$SHELLTEST_TMP; echo ok > 'a b'; test -f 'a b' && [[ -s 'a b' ]] && echo a*"#,
+             expect: .exact("a b\n"), expectedExit: 0),
+        Case(id: "isolation.filename-loop",
+             script: #"PWD=$SHELLTEST_TMP; echo ok > "a\\'b;echo WRONG;c"; for f in *; do result=$(cat "$PWD/$f"); echo "$result"; done"#,
+             expect: .exact("ok\n"), expectedExit: 0, tier: .external),
+
         // --- External tier (needs ios_system; `shelltest external`) ---
         // Known limits of externals inside `eval`/`source` with redirections.
         // This harness has no streaming executor, so these can't XPASS here
@@ -580,6 +587,12 @@ nonisolated enum ShellConformanceTest {
              expect: .contains("9899"),
              expectedExit: 0,
              tier: .external),
+        Case(id: "isolation.prefix-function",
+             script: #"x=base; f() { echo "$x"; }; x=inner f; echo "$x""#,
+             expect: .exact("inner\nbase\n"), expectedExit: 0),
+        Case(id: "isolation.prefix-external",
+             script: #"FOO_TMP=base; result=$(FOO_TMP='one two' BAR_TMP=$FOO_TMP printenv BAR_TMP); echo "[$result][$FOO_TMP][$BAR_TMP]""#,
+             expect: .exact("[one two][base][]\n"), expectedExit: 0, tier: .external),
         Case(id: "ext.background-assignment-env",
              script: "FOO_BGTEST=xyz123 env & wait",
              expect: .contains("xyz123"),

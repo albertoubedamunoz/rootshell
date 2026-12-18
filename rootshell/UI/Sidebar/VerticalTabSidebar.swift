@@ -298,7 +298,7 @@ struct VerticalTabSidebar: View {
     let sheetColorScheme: ColorScheme?
     var onExposeRequested: () -> Void = {}
     var onOpenAgentInbox: () -> Void = {}
-    var onTabHover: ((UUID, Bool) -> Void)? = nil
+    var onTabHover: ((UUID, TabHoverPreviewSource, Bool) -> Void)? = nil
     /// Nil disables hover previews.
     var previewAnchors: TabHoverPreviewAnchorRegistry? = nil
 
@@ -1462,6 +1462,8 @@ struct VerticalTabSidebar: View {
                 let item = SidebarPaneRowItem(
                     tab: row.tab,
                     paneID: paneID,
+                    onHoverChange: onTabHover.map { hover in { hover(row.tab.id, .sidebarPane(paneID), $0) } },
+                    previewAnchors: previewAnchors,
                     attentionBadgesEnabled: attentionBadgesEnabled,
                     programIconsEnabled: programIconsEnabled,
                     isHiddenKind: row.isHiddenKind,
@@ -1496,7 +1498,7 @@ struct VerticalTabSidebar: View {
                     metrics: metrics,
                     accentTint: accentTint,
                     onClose: { onCloseTab(row.tab.id) },
-                    onHoverChange: onTabHover.map { hover in { hover(row.tab.id, $0) } },
+                    onHoverChange: onTabHover.map { hover in { hover(row.tab.id, .sidebar, $0) } },
                     previewAnchors: previewAnchors
                 )
                 SidebarContextMenuRow(identity: menuRowIdentity(for: row, presentation: item)) {
@@ -2844,7 +2846,7 @@ struct VerticalTabSidebar: View {
                     requestSearchFocus()
                 }
             },
-            onHoverChange: onTabHover.map { hover in { hover(row.tab.id, $0) } },
+            onHoverChange: onTabHover.map { hover in { hover(row.tab.id, .sidebar, $0) } },
             previewAnchors: previewAnchors
         )
     }
@@ -3787,13 +3789,17 @@ private struct SidebarTabRowItem: View, Equatable {
     }
 
     var body: some View {
-        // Split tabs become a rollup row with pane cards below.
-        let isSelected = !isHiddenKind && tab.isSelectedInWindow && tab.splitTree.count <= 1
-        let solePane = tab.splitTree.count == 1 ? tab.splitTree.first : nil
+        // Split tabs become a slim header with pane cards below.
+        let paneCount = tab.splitTree.count
+        // Hidden window rows get no pane cards, so they keep the full row.
+        let isSplit = paneCount > 1 && !isHiddenKind
+        let isSelected = !isHiddenKind && tab.isSelectedInWindow && paneCount <= 1
+        let solePane = paneCount == 1 ? tab.splitTree.first : nil
         let agentRow: AgentRowState? = attentionBadgesEnabled ? solePane?.presentation.agentRow : nil
-        let focusedPresentation = (tab.focusedPane ?? tab.splitTree.first)?.presentation
+        let focusedPresentation = isSplit ? nil : (tab.focusedPane ?? tab.splitTree.first)?.presentation
+        let headerName = isSplit ? Self.splitHeaderName(for: tab) : nil
         SidebarTabRow(
-            title: tab.title,
+            title: isSplit ? headerName ?? String(localized: "\(paneCount) panes") : tab.title,
             roamProtocol: tab.activeRoamProtocol,
             tmuxBadge: tmuxBadge,
             tmuxBadgePalette: .currentTheme,
@@ -3801,9 +3807,11 @@ private struct SidebarTabRowItem: View, Equatable {
             // Same pane the top tab's logo follows.
             programMark: focusedPresentation?.paneMark
                 ?? (programIconsEnabled ? focusedPresentation?.foregroundProgram?.mark : nil),
-            attentionBadge: attentionBadgesEnabled ? tab.attentionBadge : nil,
+            // Split headers leave status to their pane cards.
+            attentionBadge: attentionBadgesEnabled && !isSplit ? tab.attentionBadge : nil,
             // The agent's own pane's project, not the focused pane's. (id=agent-project)
             contextLine: agentRow?.project,
+            splitPaneCount: isSplit ? paneCount : nil,
             isSelected: isSelected,
             isHighlighted: isHighlighted,
             indentLevel: indentLevel,
@@ -3812,11 +3820,35 @@ private struct SidebarTabRowItem: View, Equatable {
             accentTint: accentTint,
             showsCloseButton: true,
             onClose: onClose,
-            onHoverChange: onHoverChange,
+            onHoverChange: { inside in
+                onHoverChange?(inside)
+                tab.refreshPaneMenuOnHover(inside)
+            },
             previewAnchorTabID: previewAnchors == nil ? nil : tab.id,
             previewAnchors: previewAnchors
         )
-        .refreshPaneMenu(on: tab)
+        .refreshPaneMenuOnTouch(on: tab)
+    }
+
+    /// A name the tab holds apart from its panes' titles, which the cards
+    /// already show. Only stable sources, so pane title churn can't flicker it.
+    private static func splitHeaderName(for tab: TabModel) -> String? {
+        // Read unconditionally: a herdr rename lands here, the controller isn't observable.
+        let title = tab.title
+        let name: String?
+        if let label = tab.rexWindowLabel {
+            name = label
+        } else if let id = tab.herdrTabId {
+            name = HerdrController.controller(forTab: tab)?.tabNames.name(for: id)
+        } else if tab.isTmuxWindow {
+            // Written only by the controller. (id=tmux-window-title-single-writer)
+            name = title
+        } else {
+            name = nil
+        }
+        guard let name, !name.isEmpty,
+              !tab.splitTree.contains(where: { $0.presentation.title == name }) else { return nil }
+        return name
     }
 }
 
@@ -3824,6 +3856,8 @@ private struct SidebarTabRowItem: View, Equatable {
 private struct SidebarPaneRowItem: View, Equatable {
     let tab: TabModel
     let paneID: UUID
+    let onHoverChange: ((Bool) -> Void)?
+    let previewAnchors: TabHoverPreviewAnchorRegistry?
     let attentionBadgesEnabled: Bool
     let programIconsEnabled: Bool
     let isHiddenKind: Bool
@@ -3835,6 +3869,8 @@ private struct SidebarPaneRowItem: View, Equatable {
     static func == (lhs: SidebarPaneRowItem, rhs: SidebarPaneRowItem) -> Bool {
         lhs.tab === rhs.tab
             && lhs.paneID == rhs.paneID
+            && lhs.previewAnchors === rhs.previewAnchors
+            && (lhs.onHoverChange != nil) == (rhs.onHoverChange != nil)
             && lhs.attentionBadgesEnabled == rhs.attentionBadgesEnabled
             && lhs.programIconsEnabled == rhs.programIconsEnabled
             && lhs.isHiddenKind == rhs.isHiddenKind
@@ -3869,9 +3905,16 @@ private struct SidebarPaneRowItem: View, Equatable {
                 metrics: metrics,
                 accentTint: accentTint,
                 showsCloseButton: false,
-                onClose: {}
+                onClose: {},
+                onHoverChange: { inside in
+                    onHoverChange?(inside)
+                    tab.refreshPaneMenuOnHover(inside)
+                },
+                previewAnchorTabID: tab.id,
+                previewSource: .sidebarPane(paneID),
+                previewAnchors: previewAnchors
             )
-            .refreshPaneMenu(on: tab)
+            .refreshPaneMenuOnTouch(on: tab)
         }
     }
 }
@@ -4178,6 +4221,8 @@ private struct SidebarTabRow: View {
     /// Dot shown only on one-line rows; the others show status on a detail line.
     var attentionBadge: AgentAttentionStatus? = nil
     var contextLine: AgentProjectIdentity? = nil
+    /// Non-nil makes a split tab's slim header; its pane cards carry the titles.
+    var splitPaneCount: Int? = nil
     let isSelected: Bool
     var isHighlighted: Bool = false
     var indentLevel: Int = 0
@@ -4188,8 +4233,8 @@ private struct SidebarTabRow: View {
     var showsCloseButton: Bool = true
     let onClose: () -> Void
     var onHoverChange: ((Bool) -> Void)? = nil
-    /// Nil for pane rows, which have no hover preview.
     var previewAnchorTabID: UUID? = nil
+    var previewSource: TabHoverPreviewSource = .sidebar
     var previewAnchors: TabHoverPreviewAnchorRegistry? = nil
 
     @State private var isHovered = false
@@ -4221,7 +4266,7 @@ private struct SidebarTabRow: View {
         .padding(.trailing, 8)
         .padding(.leading, CGFloat(indentLevel) * 20)
         .environment(\.themeLabels, labels)
-        .frame(height: agentRow != nil ? metrics.agentRowHeight : metrics.tabRowHeight)
+        .frame(height: rowHeight)
         .contentShape(Rectangle())
         .background(
             SidebarRowHoverBackground(
@@ -4233,7 +4278,7 @@ private struct SidebarTabRow: View {
         .background(
             Group {
                 if let previewAnchors, let previewAnchorTabID {
-                    TabHoverPreviewAnchor(tabID: previewAnchorTabID, source: .sidebar, registry: previewAnchors)
+                    TabHoverPreviewAnchor(tabID: previewAnchorTabID, source: previewSource, registry: previewAnchors)
                 }
             }
         )
@@ -4317,12 +4362,32 @@ private struct SidebarTabRow: View {
         agentRow == nil || metrics.agentRowStyle == .oneLine
     }
 
+    /// The title is either the tab's own name or the pane count.
+    private static func splitAccessibilityLabel(title: String, paneCount: Int) -> String {
+        let count = String(localized: "\(paneCount) panes")
+        let parts = [String(localized: "Split tab", comment: "Sidebar: accessibility prefix for a split tab's header row"),
+                     title == count ? nil : title, count]
+        return parts.compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var rowHeight: CGFloat {
+        if splitPaneCount != nil { return metrics.sectionHeaderHeight(inset: 10) }
+        return agentRow != nil ? metrics.agentRowHeight : metrics.tabRowHeight
+    }
+
     private func mainLine(_ labels: ThemeContrast.Labels?) -> some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(isSelected ? accentTint : Color.primary.opacity(0.25))
-                .frame(width: 6, height: 6)
-                .opacity(recedingOpacity)
+            if splitPaneCount != nil {
+                Image(systemName: "square.split.2x1")
+                    .font(.system(size: metrics.rowIconSize - 1))
+                    .foregroundColor(labels?.detail ?? .secondary)
+                    .accessibilityHidden(true)
+            } else {
+                Circle()
+                    .fill(isSelected ? accentTint : Color.primary.opacity(0.25))
+                    .frame(width: 6, height: 6)
+                    .opacity(recedingOpacity)
+            }
 
             if showsInlineAgentMarks, let status = agentRow?.status ?? attentionBadge {
                 AttentionStatusDotView(status: status, size: 7)
@@ -4346,10 +4411,18 @@ private struct SidebarTabRow: View {
             }
 
             // Titles never recede; only agent metadata does.
-            Text(title)
-                .font(.system(size: metrics.titleSize, weight: titleWeight))
-                .foregroundColor(labels?.primary ?? .primary)
-                .lineLimit(metrics.titleLineLimit)
+            if let splitPaneCount {
+                Text(title)
+                    .font(.system(size: metrics.subtitleSize + 1, weight: .medium))
+                    .foregroundColor(labels?.detail ?? .secondary)
+                    .lineLimit(1)
+                    .accessibilityLabel(Self.splitAccessibilityLabel(title: title, paneCount: splitPaneCount))
+            } else {
+                Text(title)
+                    .font(.system(size: metrics.titleSize, weight: titleWeight))
+                    .foregroundColor(labels?.primary ?? .primary)
+                    .lineLimit(metrics.titleLineLimit)
+            }
 
             Spacer()
 
