@@ -38,7 +38,7 @@ extension RexController {
     func title(of layer: RexLayer) -> String {
         let pane = layer.blocks.lazy.compactMap { self.paneViews[$0.blockId] }.first
         return pane.flatMap { displayTitle(of: $0) }
-            ?? layer.blocks.lazy.compactMap { $0.label }.first { !$0.isEmpty }
+            ?? layer.fallbackPaneLabel
             ?? FloatingPanes.untitled
     }
 
@@ -89,13 +89,7 @@ extension RexController {
         }
         let response = channel.send("session.new_layer", RexNewLayer(
             sessionId: sessionID, windowId: windowID, bounds: bounds, layout: .shell(cwd: directory)))
-        try await outcome(of: response)
-        // The new pane takes the keyboard once the server's view has it,
-        // which may already be applied.
-        if let created = try? await response.decoded(RexNewWindowResult.self).value.blockIds?.first {
-            requestedFocus = .block(created)
-            if !focusRequestedBlockIfShown() { try? await showCurrentView(sessionID) }
-        }
+        try await focusNewPane(from: response, in: sessionID)
     }
 
     /// Floats a block of the layout, or puts a floating one back into it
@@ -201,17 +195,6 @@ extension RexController {
                 completion(false)
             }
         }
-    }
-
-    /// Focuses the requested block now if a view already showed it.
-    @discardableResult
-    func focusRequestedBlockIfShown() -> Bool {
-        guard case .block(let blockID) = requestedFocus, let view = paneViews[blockID],
-              let tab = tabs.values.first(where: { $0.id == view.containingTabID }),
-              tab.splitTree.contains(view) else { return false }
-        requestedFocus = nil
-        focusPane(view, in: tab)
-        return true
     }
 
     /// A pane the user turns to comes to the front of the floating layers.

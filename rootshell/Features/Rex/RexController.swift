@@ -136,9 +136,11 @@ final class RexController {
         }
     }
     var gatewaySelection: String?
+    var gatewayNavigatedByKey = false
     var confirmsStop = false
+    var confirmsDisconnect = false
     var isPresentingGatewayDialog: Bool {
-        renameRequest != nil || closeRequest != nil || choosingSessionHost || confirmsStop
+        renameRequest != nil || closeRequest != nil || choosingSessionHost || confirmsStop || confirmsDisconnect
     }
     var sessions: [RexSessionSummary] { sessionList.sessions }
     private var attachments: [String: Task<Void, Error>] = [:]
@@ -243,7 +245,7 @@ final class RexController {
     @ObservationIgnored var programStatusOwners: [String: [String: Int]] = [:]
     /// A window this client just created, to select once its tab exists.
     @ObservationIgnored var pendingSelection: String?
-    /// A pane a floating-layer request should leave the keyboard in.
+    /// A pane a local pane request should leave the keyboard in.
     @ObservationIgnored var requestedFocus: RequestedFocus?
     /// Servers an action this client is running may call, by the id the
     /// action was given for each. Each id lives only as long as its action.
@@ -1115,6 +1117,10 @@ final class RexController {
     }
 
     private var openOrJoining: Set<String> { Set(attachedSessionIDs).union(attachments.keys) }
+
+    func isJoiningSession(_ id: String) -> Bool {
+        attachments[id] != nil
+    }
 
     var canJoinAll: Bool {
         isActive && !sessionList.missing(excluding: openOrJoining).isEmpty

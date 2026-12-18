@@ -137,7 +137,8 @@ nonisolated extension Settings {
             "tabBarAnimationsDisabled", default: false, group: .tabs, configKey: "tab-bar-animations-disabled",
             title: String(localized: "Disable Tab Animations", comment: "Setting title"))
         static let topTabStyle = SettingKey(
-            "topTabStyle", default: TopTabStyle.pills, group: .tabs, configKey: "top-tab-style",
+            "topTabStyle", default: SettingsPlatform.isPhone ? TopTabStyle.pills : .integrated,
+            group: .tabs, configKey: "top-tab-style",
             title: String(localized: "Tab Style", comment: "Setting title"))
         // These choices describe this device's physical display, so never sync them.
         static let duoFrontDisplayMode = SettingKey(
@@ -295,7 +296,7 @@ nonisolated extension Settings {
             configKey: "extend-under-home-indicator",
             title: String(localized: "Extend Under Home Indicator", comment: "Setting title"))
         static let splitFocusBorderStyle = SettingKey(
-            "splitFocusBorderStyle", default: SplitFocusBorderStyle.standard, group: .window,
+            "splitFocusBorderStyle", default: SplitFocusBorderStyle.subtle, group: .window,
             configKey: "split-focus-border-style",
             title: String(localized: "Split Focus Border", comment: "Setting title"))
         static let splitFocusBorderColor = SettingKey(
@@ -307,7 +308,7 @@ nonisolated extension Settings {
             configKey: "split-focus-border-custom-color",
             title: String(localized: "Split Border Custom Color", comment: "Setting title"))
         static let roundedPanes = SettingKey(
-            "roundedPanes", default: false, group: .window, policy: .localByDefault,
+            "roundedPanes", default: !SettingsPlatform.isPhone, group: .window, policy: .localByDefault,
             configKey: "rounded-panes",
             title: String(localized: "Rounded Panes", comment: "Setting title"))
         /// The globe at the bottom-right of the terminal that lists the host's

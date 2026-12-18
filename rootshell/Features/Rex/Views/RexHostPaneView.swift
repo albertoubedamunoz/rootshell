@@ -195,10 +195,12 @@ final class RexHostPaneView: SplitPaneView {
 }
 
 private extension OverlayKeyEvent {
+    var gatewayShortcut: String { PositionalKeyMap.shortcutKey(for: characters) }
+
     var isGatewayNavigation: Bool {
         switch keyCode {
         case .keyboardUpArrow, .keyboardDownArrow, .keyboardHome, .keyboardEnd: return true
-        default: return ["j", "k"].contains(characters.lowercased())
+        default: return ["j", "k"].contains(gatewayShortcut)
         }
     }
 }
@@ -226,7 +228,7 @@ extension RexController {
         guard event.modifiers.intersection([.command, .control, .alternate, .shift]).isEmpty,
               tabsModel?.selectedTab?.focusedPane?.uuid == gatewayUUID,
               !isPresentingGatewayDialog else { return false }
-        let key = event.characters.lowercased()
+        let key = event.gatewayShortcut
         if key == "r" {
             if isActive { refreshSessions() }
             else if phase != .connecting { retryNow() }
@@ -242,6 +244,8 @@ extension RexController {
             return true
         }
         guard let id = gatewaySelection else { return false }
+        // Navigation can arrive before UIKit reports a hardware keyboard.
+        if event.isGatewayNavigation { gatewayNavigatedByKey = true }
         switch (event.keyCode, key) {
         case (.keyboardDownArrow, _), (_, "j"):
             gatewaySelection = sessionList.neighbor(of: id, forward: true, wrap: true) ?? id

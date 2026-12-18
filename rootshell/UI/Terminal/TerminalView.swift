@@ -601,6 +601,12 @@ extension Ghostty {
                 if (rexPaneBinding == nil) != (oldValue == nil) { syncRexKeyOutput() }
             }
         }
+        // Keep collecting live shell titles while a server label is in effect.
+        var rexPaneLabel: String? {
+            didSet {
+                if oldValue != rexPaneLabel { refreshPanePresentationTitle(immediate: true) }
+            }
+        }
         var isRexPane: Bool { rexPaneBinding != nil }
         /// A terminal on a machine added to the core (`box/t7`): no file or
         /// exec route from here reaches its host.
@@ -4239,6 +4245,7 @@ extension Ghostty {
             super.layoutSubviews()
             updateBrightnessHUDPlacement()
             updateMouseInteractionOverlayPlacement()
+            layoutRexGatewayOverlay()
             #if !targetEnvironment(macCatalyst)
             trackpadCursor?.boundsDidChange()
             #endif
@@ -6493,7 +6500,9 @@ extension Ghostty.TerminalView {
     /// title without changing the existing tab-title rules.
     func refreshPanePresentationTitle(immediate: Bool = false) {
         let resolved: String
-        if let override = userOverrideTitle?
+        if let rexPaneLabel {
+            resolved = rexPaneLabel
+        } else if let override = userOverrideTitle?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !override.isEmpty {
             resolved = override
