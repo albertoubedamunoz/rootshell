@@ -414,7 +414,11 @@ extension LocalShellSession {
         let batcher = outputBatcher
 
         // Start DispatchSource-based monitoring for stdout and stderr
-        let stdoutSource = makePipeReadSource(fd: stdoutReadFd, name: "stdout", group: monitorGroup, batcher: batcher)
+        // less expects the terminal driver to turn LF into CRLF, even after
+        // it emits cursor controls. These pipes have no terminal driver.
+        let gitPager = command.hasSuffix(" | git-pager") || command.hasPrefix("git-pager ")
+        let stdoutSource = makePipeReadSource(fd: stdoutReadFd, name: "stdout", group: monitorGroup,
+                                              batcher: batcher, normalizeScreenLines: gitPager)
         let stderrSource = makePipeReadSource(fd: stderrReadFd, name: "stderr", group: monitorGroup, batcher: batcher)
 
         // IMPORTANT: Switch session context BEFORE setting streams
@@ -461,6 +465,8 @@ extension LocalShellSession {
         }
 
         // Execute command asynchronously
+        nativeCommands.begin()
+        defer { nativeCommands.end(session: sessionPtr) }
         let cmdHandle = ios_system_async(command, &options)
 
         // Store command handle and PID for interruption support
@@ -598,7 +604,8 @@ extension LocalShellSession {
         fd: Int32,
         name: String,
         group: DispatchGroup,
-        batcher: OutputBatcher
+        batcher: OutputBatcher,
+        normalizeScreenLines: Bool = false
     ) -> DispatchSourceRead {
         group.enter()
         let readQueue = DispatchQueue(label: "com.rootshell.localshell.read.\(name)", qos: .userInitiated)
@@ -664,7 +671,7 @@ extension LocalShellSession {
                         }
                     }
 
-                    let outputData = normalizeOutput
+                    let outputData = normalizeOutput || normalizeScreenLines
                     ? self.normalizePipeOutput(chunk, previousEndedWithCR: &previousEndedWithCR)
                     : chunk
 
@@ -708,7 +715,7 @@ extension LocalShellSession {
                 if n > 0, let self {
                     let chunk = Data(bytes: drainBuf, count: n)
                     let normalizeOutput = self.outputNormalizationLock.withLock { self.shouldNormalizeOutput }
-                    let outputData = normalizeOutput
+                    let outputData = normalizeOutput || normalizeScreenLines
                         ? self.normalizePipeOutput(chunk, previousEndedWithCR: &previousEndedWithCR)
                         : chunk
                     batcher.enqueue(outputData)
@@ -791,8 +798,12 @@ extension LocalShellSession {
 extension LocalShellSession {
     /// Refresh the selected session's proxy before running a command.
     nonisolated func refreshTailnetProxyEnvironment() {
+        Self.refreshTailnetProxyEnvironment(owned: tailnetProxyOwned)
+    }
+
+    nonisolated static func refreshTailnetProxyEnvironment(owned: OSAllocatedUnfairLock<[String: String]>) {
         TailnetGo.prepareShellProxy()
-        tailnetProxyOwned.withLock { owned in
+        owned.withLock { owned in
             // Another pane may have replaced the listener while we waited.
             let wanted = TailnetRouting.shared.state.shellProxy.environment
             for name in ["ALL_PROXY", "NO_PROXY"] {

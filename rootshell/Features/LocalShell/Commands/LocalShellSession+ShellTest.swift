@@ -8,6 +8,7 @@ import Foundation
 ///
 /// Usage:
 ///   shelltest              — pure-interpreter tier (deterministic, no ios_system)
+///   shelltest process      — noninteractive process host including SSH routing
 ///   shelltest external     — also run cases that exercise real ios_system commands
 ///   shelltest <id-prefix>  — run only cases whose id starts with the prefix
 extension LocalShellSession {
@@ -16,6 +17,26 @@ extension LocalShellSession {
         sessionMode = .scriptRunning
         onTitleChange?("shelltest")
         let arguments = command.split(separator: " ").dropFirst().map(String.init)
+        #if !CHINA_BUILD
+        if arguments == ["process"] {
+            let batcher = outputBatcher
+            Task { [weak self] in
+                let success: Bool
+                do {
+                    success = try await LocalShellProcessConformance.run { line in
+                        batcher.enqueue(Data(line.replacingOccurrences(of: "\n", with: "\r\n").utf8))
+                    }
+                } catch {
+                    batcher.enqueue(Data("shelltest process: \(error.localizedDescription)\r\n".utf8))
+                    success = false
+                }
+                self?.lastCommandSucceeded = success
+                self?.scriptCommandExitCode = success ? 0 : 1
+                self?.recoverFromScriptExecution()
+            }
+            return
+        }
+        #endif
         commandQueue.async { [weak self] in
             self?.runShellConformanceSuite(arguments: arguments)
         }
@@ -58,6 +79,19 @@ extension LocalShellSession {
                     failures.append("non-output shell operator disabled Git terminal options")
                 }
             }
+            for subcommand in ["log", "diff", "blame", "reflog"] {
+                let argv = ["git", subcommand]
+                let raw = Self.preparedGitCommandForIOSSystem(argv.joined(separator: " "))
+                let expanded = Self.prepareGitArgvForIOSSystem(argv)
+                if !raw.hasSuffix(" | git-pager") || !expanded.hasSuffix(" | git-pager") {
+                    failures.append("git \(subcommand) did not select the session-sized pager")
+                }
+            }
+            for command in ["git --no-pager log", "git log | cat", "git log > history"] {
+                if Self.preparedGitCommandForIOSSystem(command).contains("git-pager") {
+                    failures.append("unexpected pager for \(command)")
+                }
+            }
             let succeeded = failures.isEmpty
             let lines: [String]
             if succeeded {
@@ -86,8 +120,8 @@ extension LocalShellSession {
                 executeExternal: { [weak self] cmd in
                     self?.runScriptExternalCommand(cmd) ?? 127
                 },
-                captureExternal: { [weak self] cmd in
-                    self?.captureCommandOutput(cmd) ?? (127, "")
+                captureExternal: { [weak self] cmd, sink in
+                    self?.captureCommandOutput(cmd, outputSink: sink) ?? 127
                 }
             )
         }
