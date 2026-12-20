@@ -2408,12 +2408,21 @@ struct SSHConnectionView: View {
 
         isConnecting = true
 
-        // Preserve the profile's theme and provenance when its populated form opens.
-        if var profile = quickConnectProfile,
-           profile.sshConfig.host == config.host,
-           profile.sshConfig.username == config.username,
-           profile.sshConfig.port == config.port,
+        // Transport overrides belong to the exact destination, even after a hop edit.
+        let destinationProfile: ConnectionProfile?
+        if let profile = quickConnectProfile,
            profile.connectionProtocol == connectionProtocol,
+           profile.sshConfig.host == config.host,
+           profile.sshConfig.port == config.port,
+           profile.sshConfig.username == config.username {
+            destinationProfile = profile
+        } else {
+            destinationProfile = nil
+        }
+
+        // Only the original route counts as a session of the saved profile.
+        if var profile = destinationProfile,
+           profile.sshConfig.reachesSameAccount(as: config),
            let onProfileConnect {
             profile.sshConfig = config
             onProfileConnect(profile, splitOption)
@@ -2421,14 +2430,22 @@ struct SSHConnectionView: View {
             return
         }
 
-        // Call the appropriate connection callback based on connection type
         if connectionProtocol == .mosh, let moshCallback = onMoshConnect {
-            // Create MoshConfig from SSHConfig
-            let moshConfig = MoshConfig(sshConfig: config)
+            let moshConfig = MoshConfig(
+                sshConfig: config,
+                udpPorts: destinationProfile?.moshUDPPorts ?? MoshConfig.preferredUDPPorts
+            )
             moshCallback(moshConfig, splitOption)
         } else if connectionProtocol == .trzsz, let trzszCallback = onTrzszConnect {
-            // Create TrzszConfig from SSHConfig
-            let trzszConfig = TrzszConfig(sshConfig: config, transportMode: .preferred)
+            let trzszConfig = TrzszConfig(
+                sshConfig: config,
+                transportMode: destinationProfile?.trzszTransportMode.resolved ?? .preferred,
+                udpPortMin: destinationProfile?.trzszPortMin ?? TrzszConfig.preferredUDPPortMin,
+                udpPortMax: destinationProfile?.trzszPortMax ?? TrzszConfig.preferredUDPPortMax,
+                serverPath: destinationProfile?.trzszServerPath,
+                mtu: destinationProfile?.trzszMTU ?? 0,
+                connectTimeoutSec: destinationProfile?.trzszConnectTimeoutSec
+            )
             trzszCallback(trzszConfig, splitOption)
         } else {
             // Standard SSH connection
@@ -3093,6 +3110,7 @@ struct SSHConnectionView: View {
             let hostLower = host.lowercased()
             let hostWithoutLocal = hostLower.replacingOccurrences(of: ".local", with: "")
             let entries = historyManager.entries.filter {
+                guard $0.isSSHDestination else { return false }
                 if isCloud { return $0.host == host }
                 return $0.host.lowercased() == hostLower || $0.host.lowercased() == hostWithoutLocal
             }
