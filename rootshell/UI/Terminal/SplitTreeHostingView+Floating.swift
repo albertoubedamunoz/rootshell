@@ -45,7 +45,7 @@ extension SplitTreeHostingView {
             host.bringSubviewToFront(card)
             card.fillsWindow = layer.fillsWindow
             card.frame = layer.fillsWindow
-                ? serverBounds
+                ? floatingBounds(for: layer.id)
                 : floatingFrameOverrides[layer.id] ?? cardFrame(for: layer)
             configureFloatingCard(card, for: layer)
             card.layoutIfNeeded()
@@ -109,9 +109,15 @@ extension SplitTreeHostingView {
         let canDock = context.flatMap { controller, tab in
             named.flatMap { controller.floatAction(for: $0, in: tab) }
         } == .dock
-        if header.canDock != canDock { header.canDock = canDock }
+        if header.canDock != canDock {
+            header.canDock = canDock
+            card.setNeedsLayout()
+        }
         let canMinimize = context?.controller.supportsMinimizingFloatingPanes ?? false
-        if header.canMinimize != canMinimize { header.canMinimize = canMinimize }
+        if header.canMinimize != canMinimize {
+            header.canMinimize = canMinimize
+            card.setNeedsLayout()
+        }
     }
 
     func detachFloatingLayers() {
@@ -160,7 +166,7 @@ extension SplitTreeHostingView {
             // A restored browser's favicon can arrive after the group was minimized.
             let mark = item.layer?.node.leftmostLeaf().presentation.paneMark ?? item.mark
             return .init(id: item.id, title: item.title, mark: mark)
-        }, in: host.bounds.inset(by: host.safeAreaInsets))
+        }, in: host.bounds.inset(by: host.safeAreaInsets).intersection(bounds.inset(by: floatingRailInsets)))
     }
 
     /// The tab's floating pane controller, found through any of its panes, or
@@ -174,7 +180,9 @@ extension SplitTreeHostingView {
     }
 
     private func floatingBounds(for id: String) -> CGRect {
-        LocalFloatingPanes.isLocalLayer(id) ? bounds : serverBounds
+        let base = LocalFloatingPanes.isLocalLayer(id) ? bounds : serverBounds
+        let clear = base.intersection(bounds.inset(by: floatingRailInsets))
+        return clear.isNull || clear.isEmpty ? base : clear
     }
 
     private func cardFrame(for layer: SplitTree<SplitPaneView>.Floating) -> CGRect {
@@ -567,8 +575,7 @@ final class FloatingPaneLayerView: UIView {
         if headerView.superview !== headerParent {
             if joinsTab { insertSubview(headerView, aboveSubview: clip) } else { clip.addSubview(headerView) }
         }
-        let tabWidth = header.tabWidth(inCardOf: bounds.width)
-        if header.tabWidth != tabWidth { header.tabWidth = tabWidth }
+        if header.cardWidth != bounds.width { header.cardWidth = bounds.width }
         clip.frame = bodyRect
         headerView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         contentView.frame = joinsTab

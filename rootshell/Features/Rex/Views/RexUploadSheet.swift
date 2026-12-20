@@ -25,14 +25,14 @@ struct RexUploadSheet: View {
                 Section {
                     ForEach(Array(files.enumerated()), id: \.offset) { _, file in
                         HStack(spacing: 12) {
-                            Image(systemName: Self.symbol(for: file.name))
+                            Image(systemName: file.isDirectory ? "folder" : Self.symbol(for: file.name))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 24)
                             Text(file.name)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             Spacer()
-                            Text(ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file))
+                            Text(file.isDirectory ? String(localized: "Folder and contents") : ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file))
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
@@ -56,10 +56,10 @@ struct RexUploadSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
+                    PanelBarButton.close("Cancel", action: onCancel)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Upload") {
+                    PanelBarButton.confirm("Upload") {
                         if dontAskAgain {
                             SettingsStore.shared.set(Settings.Transfer.attachmentUploadConfirm, false)
                         }
