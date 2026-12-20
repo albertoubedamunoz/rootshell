@@ -4,10 +4,10 @@
 //
 //  Panes that float over a tab's layout (a Rex window's floating layers,
 //  a tmux window's floating panes, or a local tab's own):
-//  each group sits in a card of its own, headed by its pane drawn as a tab
-//  of the window's tab style, shaped like the window's panes, with buttons
-//  to dock and minimize it and edges to resize it from. Its owner decides
-//  where a group sits; a drag shows its new place until the owner agrees.
+//  each group sits in a card of its own, shaped like the window's panes,
+//  under a title bar with its menu and buttons to minimize and close it,
+//  and with edges to resize it from. Its owner decides where a group sits;
+//  a drag shows its new place until the owner agrees.
 //
 //  Copyright (c) 2026 Kit Knox / Rootshell LLC
 //
@@ -44,9 +44,19 @@ extension SplitTreeHostingView {
             if card.superview !== host { host.addSubview(card) }
             host.bringSubviewToFront(card)
             card.fillsWindow = layer.fillsWindow
-            card.frame = layer.fillsWindow
-                ? floatingBounds(for: layer.id)
-                : floatingFrameOverrides[layer.id] ?? cardFrame(for: layer)
+            let area = floatingBounds(for: layer.id)
+            if layer.fillsWindow || card.pendingMove?.applies(to: layer.frame, aspect: layer.simulatorAspect, in: area) == false {
+                card.pendingMove = nil
+            }
+            if let drag = card.dragStart, layer.fillsWindow || drag.bounds != area {
+                card.dragStart = nil
+                card.isLifted = false
+            }
+            if layer.fillsWindow {
+                card.frame = area
+            } else if card.dragStart == nil {
+                card.frame = card.pendingMove?.frame ?? cardFrame(for: layer)
+            }
             configureFloatingCard(card, for: layer)
             card.layoutIfNeeded()
             layoutFloating(node: layer.node, in: card.contentView.bounds, content: card.contentView, used: &usedPanes)
@@ -62,7 +72,6 @@ extension SplitTreeHostingView {
             }
             card.removeFromSuperview()
             floatingLayerViews.removeValue(forKey: id)
-            floatingFrameOverrides.removeValue(forKey: id)
         }
         for (identifier, container) in floatingContainers where !usedPanes.contains(identifier) {
             // Left alone once the layout below, or another host, has it.
@@ -105,19 +114,8 @@ extension SplitTreeHostingView {
             header.titleRevision &+= 1
         }
         if header.fallbackTitle != layer.title { header.fallbackTitle = layer.title }
-        let context = floatingContext
-        let canDock = context.flatMap { controller, tab in
-            named.flatMap { controller.floatAction(for: $0, in: tab) }
-        } == .dock
-        if header.canDock != canDock {
-            header.canDock = canDock
-            card.setNeedsLayout()
-        }
-        let canMinimize = context?.controller.supportsMinimizingFloatingPanes ?? false
-        if header.canMinimize != canMinimize {
-            header.canMinimize = canMinimize
-            card.setNeedsLayout()
-        }
+        let canMinimize = floatingContext?.controller.supportsMinimizingFloatingPanes ?? false
+        if header.canMinimize != canMinimize { header.canMinimize = canMinimize }
     }
 
     func detachFloatingLayers() {
@@ -129,7 +127,6 @@ extension SplitTreeHostingView {
         floatingContainers.removeAll()
         for card in floatingLayerViews.values { card.removeFromSuperview() }
         floatingLayerViews.removeAll()
-        floatingFrameOverrides.removeAll()
         floatingTaskbar?.removeFromSuperview()
         floatingTaskbar = nil
     }
@@ -197,15 +194,6 @@ extension SplitTreeHostingView {
         return content.isDescendant(of: host)
     }
 
-    /// A dragged group's place is kept until the server reports a move.
-    func dropSettledFloatingOverrides(old: [SplitTree<SplitPaneView>.Floating], new: [SplitTree<SplitPaneView>.Floating]) {
-        for id in Array(floatingFrameOverrides.keys) {
-            let before = old.first { $0.id == id }?.frame
-            let after = new.first { $0.id == id }?.frame
-            if before != after { floatingFrameOverrides.removeValue(forKey: id) }
-        }
-    }
-
     private func layoutFloating(
         node: SplitTree<SplitPaneView>.Node,
         in rect: CGRect,
@@ -265,14 +253,14 @@ extension SplitTreeHostingView {
         card.onDrag = { [weak self, weak card] translation, point, phase in
             guard let self, let card else { return }
             if self.paneRearrangement.dragCard(id, pane: card.header.pane, at: point, phase: phase) { return }
-            self.dragFloating(id: id, card: card, phase: phase) { start in
-                Self.clamped(start.offsetBy(dx: translation.x, dy: translation.y), in: self.floatingBounds(for: id))
+            self.dragFloating(id: id, card: card, phase: phase) { start, area in
+                Self.clamped(start.offsetBy(dx: translation.x, dy: translation.y), in: area)
             }
         }
         card.onResize = { [weak self, weak card] edges, translation, phase in
             guard let self, let card else { return }
-            self.dragFloating(id: id, card: card, phase: phase) { start in
-                Self.resized(start, edges: edges, by: translation, in: self.floatingBounds(for: id))
+            self.dragFloating(id: id, card: card, phase: phase) { start, area in
+                Self.resized(start, edges: edges, by: translation, in: area)
             }
         }
         let header = card.header
@@ -281,14 +269,21 @@ extension SplitTreeHostingView {
             self?.floatingAction(id: id) { $0.requestLayerState(id, in: $1, minimized: true) }
         }
         header.onClose = { [weak self] in self?.floatingAction(id: id) { $0.requestCloseLayer(id, in: $1) } }
-        header.onRaise = { [weak self] in self?.floatingAction(id: id) { $0.requestRaiseLayer(id, in: $1) } }
-        header.onDock = { [weak self] in
-            guard let self, let pane = self.dockTarget(ofLayer: id) else { return }
-            self.floatingAction(id: id) { controller, _ in controller.requestDock(pane) }
+        header.onRaise = { [weak self, weak header] in
+            // An explicit tap takes keyboard focus and ownership through
+            // the same path as a terminal tap. A drag only raises the card.
+            if let terminal = header?.pane?.asTerminal, terminal.isRexPane {
+                NotificationCenter.default.post(name: .focusSplit, object: terminal)
+            } else {
+                self?.floatingAction(id: id) { $0.requestRaiseLayer(id, in: $1) }
+            }
         }
-        card.menuElements = { [weak card] in
-            guard let pane = card?.header.pane else { return [] }
+        header.menu = { [weak header] in
+            guard let header, let pane = header.pane else { return [] }
+            let close = UIAction(title: String(localized: "Close", comment: "Floating panes: close a floating pane"),
+                                 image: UIImage(systemName: "xmark"), attributes: .destructive) { _ in header.onClose() }
             return pane.moveTabMenuElements() + pane.floatingMenuElements()
+                + [UIMenu(options: .displayInline, children: [close])]
         }
         floatingLayerViews[id] = card
         return card
@@ -298,7 +293,6 @@ extension SplitTreeHostingView {
         guard let card = floatingLayerViews[id] else { return }
         card.dragStart = nil
         card.isLifted = false
-        floatingFrameOverrides.removeValue(forKey: id)
         setNeedsLayout()
     }
 
@@ -306,45 +300,47 @@ extension SplitTreeHostingView {
         id: String,
         card: FloatingPaneLayerView,
         phase: UIGestureRecognizer.State,
-        frame: (CGRect) -> CGRect
+        frame: (CGRect, CGRect) -> CGRect
     ) {
         switch phase {
         case .began:
-            card.dragStart = card.frame
+            card.dragStart = (card.frame, floatingBounds(for: id))
             card.isLifted = true
             floatingAction(id: id) { $0.requestRaiseLayer(id, in: $1) }
-        case .changed:
-            guard let start = card.dragStart else { return }
-            let next = frame(start)
-            floatingFrameOverrides[id] = next
+        case .changed, .ended:
+            guard let (start, area) = card.dragStart else { return }
+            // The viewport can change before the next layout pass.
+            guard area == floatingBounds(for: id) else {
+                cancelFloatingDrag(id: id)
+                return
+            }
+            // A short pan can end without a changed event. Always commit
+            // the release location, even if the owner relaid out mid-drag.
+            let next = frame(start, area)
             card.frame = next
             card.layoutIfNeeded()
             if let layer = tree?.floating.first(where: { $0.id == id }) {
                 var used = Set<ObjectIdentifier>()
                 layoutFloating(node: layer.node, in: card.contentView.bounds, content: card.contentView, used: &used)
             }
-        case .ended:
-            let start = card.dragStart
+            guard phase == .ended else { return }
             card.dragStart = nil
             card.isLifted = false
-            guard let start, let moved = floatingFrameOverrides[id], bounds.width > 0, bounds.height > 0 else { return }
-            let bounds = floatingBounds(for: id)
-            floatingAction(id: id) { controller, tab in
-                controller.requestMoveLayer(id, in: tab, from: start, to: moved, bounds: bounds) { [weak self] moved in
-                    guard !moved else { return }
-                    self?.floatingFrameOverrides.removeValue(forKey: id)
-                    self?.setNeedsLayout()
-                }
+            guard next != start, !area.isEmpty, let layer = tree?.floating.first(where: { $0.id == id }),
+                  let (controller, tab) = floatingContext else {
+                setNeedsLayout()
+                return
+            }
+            let move = PendingFloatingMove(frame: next, original: layer.frame, aspect: layer.simulatorAspect, bounds: area)
+            card.pendingMove = move
+            controller.requestMoveLayer(id, in: tab, from: start, to: next, bounds: area) { [weak self, weak card] accepted in
+                guard !accepted, let card, card.pendingMove === move else { return }
+                card.pendingMove = nil
+                self?.setNeedsLayout()
             }
         default:
             cancelFloatingDrag(id: id)
         }
-    }
-
-    /// The pane a group's Dock button docks: its focused one, else its first.
-    private func dockTarget(ofLayer id: String) -> SplitPaneView? {
-        guard let layer = tree?.floating.first(where: { $0.id == id }) else { return nil }
-        return focusedPane.flatMap { layer.node.contains($0) ? $0 : nil } ?? layer.node.leftmostLeaf()
     }
 
     /// Runs a request on behalf of a floating group, through its tab's
@@ -374,7 +370,7 @@ extension SplitTreeHostingView {
         if edges.contains(.right) { maxX = max(min(start.maxX + translation.x, bounds.maxX), minX + minimum.width) }
         if edges.contains(.top) { minY = min(max(start.minY + translation.y, bounds.minY), maxY - minimum.height) }
         if edges.contains(.bottom) { maxY = max(min(start.maxY + translation.y, bounds.maxY), minY + minimum.height) }
-        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY).integral
+        return clamped(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY).integral, in: bounds)
     }
 
     /// Keeps a group inside the tab, no smaller than a usable card.
@@ -425,19 +421,15 @@ final class FloatingPaneLayerView: UIView {
 
     var onDrag: ((CGPoint, CGPoint, UIGestureRecognizer.State) -> Void)?
     var onResize: ((FloatingResizeEdges, CGPoint, UIGestureRecognizer.State) -> Void)?
-    var menuElements: (() -> [UIMenuElement])?
-    var dragStart: CGRect?
+    var dragStart: (frame: CGRect, bounds: CGRect)?
+    var pendingMove: PendingFloatingMove?
 
     let header: FloatingPaneHeaderModel
     let contentView = FloatingPaneContentView()
 
     /// Rounded Panes: the docked cards' radius and rim. Square otherwise.
     var rounded = false {
-        didSet {
-            guard oldValue != rounded else { return }
-            header.rounded = rounded
-            updateChrome()
-        }
+        didSet { if oldValue != rounded { updateChrome() } }
     }
     var look = FloatingPaneTheme.fallback {
         didSet {
@@ -493,23 +485,7 @@ final class FloatingPaneLayerView: UIView {
     fileprivate static let resizeHandleInset: CGFloat = 6
 
     private var cornerRadius: CGFloat { fillsWindow || !rounded ? 0 : PaneCardStyle.cornerRadius }
-    /// A joined Integrated tab rises from the pane with clear space beside it.
-    private var joinsTab: Bool { header.joinsTab && !fillsWindow }
     private var headerHeight: CGFloat { fillsWindow ? 0 : FloatingPaneHeaderModel.height }
-    /// The pane: below a joined tab, else the whole card.
-    private var bodyRect: CGRect {
-        joinsTab ? CGRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, bounds.height - headerHeight)) : bounds
-    }
-    private var tabRect: CGRect {
-        CGRect(x: header.tabInset, y: 0, width: header.tabWidth, height: headerHeight)
-    }
-
-    /// The card's outline: the pane, joined by its tab where one rises from it.
-    private var outline: CGPath {
-        let body = UIBezierPath(roundedRect: bodyRect, cornerRadius: cornerRadius).cgPath
-        guard joinsTab else { return body }
-        return body.union(IntegratedTabGeometry(in: tabRect).silhouettePath.cgPath)
-    }
 
     override init(frame: CGRect) {
         let model = FloatingPaneHeaderModel()
@@ -570,32 +546,20 @@ final class FloatingPaneLayerView: UIView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
-        // The header heads the pane inside its clip, or stands on it as a tab.
-        let headerParent: UIView = joinsTab ? self : clip
-        if headerView.superview !== headerParent {
-            if joinsTab { insertSubview(headerView, aboveSubview: clip) } else { clip.addSubview(headerView) }
-        }
-        if header.cardWidth != bounds.width { header.cardWidth = bounds.width }
-        clip.frame = bodyRect
+        clip.frame = bounds
         headerView.frame = CGRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
-        contentView.frame = joinsTab
-            ? clip.bounds
-            : CGRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, bounds.height - headerHeight))
+        contentView.frame = CGRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, bounds.height - headerHeight))
 
-        let shape = outline
+        let shape = UIBezierPath(roundedRect: bounds, cornerRadius: cornerRadius).cgPath
         layer.shadowPath = shape
         ambientShadow.frame = bounds
         ambientShadow.shadowPath = shape
         rim.frame = bounds
         let scale = max(1, traitCollection.displayScale)
-        // Opens under a joined tab, whose own outline carries the rim on.
-        let tab = tabRect
-        rim.update(cards: [bodyRect], color: look.keyline, lineWidth: 1 / scale,
-                   opening: joinsTab ? tab.minX...tab.maxX : nil, openingEdgeY: bodyRect.minY,
-                   cornerRadius: cornerRadius)
+        rim.update(cards: [bounds], color: look.keyline, lineWidth: 1 / scale,
+                   opening: nil, openingEdgeY: 0, cornerRadius: cornerRadius)
         if let focusBorder {
-            // Stroked on the outline at twice its width, the outer half masked
-            // away, so it follows a joined tab's curves too.
+            // Stroked on the outline at twice its width, the outer half masked away.
             border.frame = bounds
             border.path = shape
             border.lineWidth = focusBorder.width * 2
@@ -664,14 +628,6 @@ final class FloatingPaneLayerView: UIView {
         let reach = fillsWindow ? 0 : Self.resizeHandleOutset
         return bounds.insetBy(dx: -reach, dy: -reach).contains(point)
     }
-
-    /// Beside a joined tab the layout shows through, and takes the touch.
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let hit = super.hitTest(point, with: event)
-        guard joinsTab, let hit, hit === headerView || hit.isDescendant(of: headerView),
-              !tabRect.contains(point) else { return hit }
-        return nil
-    }
 }
 
 // MARK: - Arriving and leaving
@@ -722,14 +678,8 @@ extension FloatingPaneLayerView: UIContextMenuInteractionDelegate {
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                 configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard !fillsWindow else { return nil }
-        let elements = menuElements?() ?? []
-        let close = UIAction(title: String(localized: "Close", comment: "Floating panes: close a floating pane"),
-                             image: UIImage(systemName: "xmark"), attributes: .destructive) { [weak self] _ in
-            self?.header.onClose()
-        }
-        return UIContextMenuConfiguration(actionProvider: { _ in
-            UIMenu.contextMenuWithImages(children: elements + [UIMenu(options: .displayInline, children: [close])])
-        })
+        let elements = header.menu()
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu.contextMenuWithImages(children: elements) })
     }
 }
 
@@ -742,17 +692,14 @@ extension FloatingPaneLayerView {
     fileprivate func layoutResizeHandles() {
         let outset = Self.resizeHandleOutset, inset = Self.resizeHandleInset, corner: CGFloat = 16
         let width = bounds.width, height = bounds.height
-        // Beside a joined tab the top edge is the pane's, below the tab's height.
-        let top = joinsTab ? headerHeight : 0
-        let topStart = joinsTab ? tabRect.maxX : inset
         for handle in resizeHandleViews {
             let frame: CGRect = switch handle.edges {
-            case .top: CGRect(x: topStart, y: top - outset, width: max(0, width - inset - topStart), height: outset + inset)
+            case .top: CGRect(x: inset, y: -outset, width: width - inset * 2, height: outset + inset)
             case .bottom: CGRect(x: corner, y: height - inset, width: width - corner * 2, height: outset + inset)
-            case .left: CGRect(x: -outset, y: top + inset, width: outset + inset, height: height - top - inset - corner)
-            case .right: CGRect(x: width - inset, y: top + inset, width: outset + inset, height: height - top - inset - corner)
-            case [.top, .left]: CGRect(x: -outset, y: top - outset, width: outset + inset, height: outset + inset)
-            case [.top, .right]: CGRect(x: width - inset, y: top - outset, width: outset + inset, height: outset + inset)
+            case .left: CGRect(x: -outset, y: inset, width: outset + inset, height: height - inset - corner)
+            case .right: CGRect(x: width - inset, y: inset, width: outset + inset, height: height - inset - corner)
+            case [.top, .left]: CGRect(x: -outset, y: -outset, width: outset + inset, height: outset + inset)
+            case [.top, .right]: CGRect(x: width - inset, y: -outset, width: outset + inset, height: outset + inset)
             case [.bottom, .left]: CGRect(x: -outset, y: height - corner, width: outset + corner, height: outset + corner)
             default: CGRect(x: width - corner, y: height - corner, width: outset + corner, height: outset + corner)
             }
