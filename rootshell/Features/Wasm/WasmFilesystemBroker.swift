@@ -342,16 +342,24 @@ final class WasmFilesystemBroker {
             case 0: // SET
                 try handle.seek(toOffset: UInt64(max(0, offset)))
                 new = UInt64(max(0, offset))
-            case 1: // CUR
-                let cur = try handle.offset()
-                let target = Int64(cur) + offset
-                let safe = UInt64(max(0, target))
-                try handle.seek(toOffset: safe)
-                new = safe
-            case 2: // END
-                try handle.seekToEnd()
-                let end = try handle.offset()
-                let target = Int64(end) + offset
+            case 1, 2: // CUR, END
+                var base = try handle.offset()
+                if whence == 2 {
+                    // Read EOF and step back, so every failure below leaves the position untouched.
+                    let cur = base
+                    base = try handle.seekToEnd()
+                    try handle.seek(toOffset: cur)
+                }
+                // Guest-supplied offset: overflow is EOVERFLOW, as lseek(2), not a trap.
+                guard let baseSigned = Int64(exactly: base) else {
+                    runtime.replyToJS(callID: callID, payload: ["errno": Errno.EOVERFLOW])
+                    return
+                }
+                let (target, overflow) = baseSigned.addingReportingOverflow(offset)
+                if overflow {
+                    runtime.replyToJS(callID: callID, payload: ["errno": Errno.EOVERFLOW])
+                    return
+                }
                 let safe = UInt64(max(0, target))
                 try handle.seek(toOffset: safe)
                 new = safe
@@ -571,6 +579,9 @@ final class WasmFilesystemBroker {
         }
         let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
         let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        // WASI timestamps are unsigned ns: pre-1970 and NaN clamp to 0; nextDown is the largest Double below 2^64.
+        let mtimeNs = mtime * 1_000_000_000
+        let mtimeWire: UInt64 = mtimeNs > 0 ? UInt64(min(mtimeNs, Double(UInt64.max).nextDown)) : 0
         let isDir: Bool = {
             if let hint = isDirectoryHint { return hint }
             return (attrs?[.type] as? FileAttributeType) == .typeDirectory
@@ -579,7 +590,7 @@ final class WasmFilesystemBroker {
             "errno": 0,
             "ino": (attrs?[.systemFileNumber] as? NSNumber)?.stringValue ?? "1",
             "size": NSNumber(value: size),
-            "mtime": NSNumber(value: UInt64(mtime * 1_000_000_000)),
+            "mtime": NSNumber(value: mtimeWire),
             "type": isDir ? 3 : 4   // WASI: 3 = dir, 4 = regular file
         ])
     }
@@ -798,11 +809,12 @@ nonisolated enum Errno {
     static let EEXIST: Int32 = 20
     static let ENOTDIR: Int32 = 54
     static let EINVAL: Int32 = 28
+    static let EOVERFLOW: Int32 = 61
     static let ENOSYS: Int32 = 52
     static let EAGAIN: Int32 = 6
-    static let EADDRINUSE: Int32 = 1
+    static let EADDRINUSE: Int32 = 3
     static let ECONNREFUSED: Int32 = 14
-    static let ENETUNREACH: Int32 = 50
+    static let ENETUNREACH: Int32 = 40
     static let ETIMEDOUT: Int32 = 73
     static let EINTR:  Int32 = 27
     static let EFAULT: Int32 = 21
