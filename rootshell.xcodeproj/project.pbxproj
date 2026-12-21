@@ -115,6 +115,7 @@
 		47AC7E5700000000000000A7 /* rootshell/Features/Herdr/HerdrReplyFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E5700000000000000B7 /* rootshell/Features/Herdr/HerdrReplyFilter.swift */; };
 		47AC7E5700000000000000A8 /* rootshell/Core/Terminal/TerminalGridReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E5700000000000000B8 /* rootshell/Core/Terminal/TerminalGridReports.swift */; };
 		47AC7E5700000000000000A9 /* rootshell/Core/Foundation/ByteSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E5700000000000000B9 /* rootshell/Core/Foundation/ByteSearch.swift */; };
+		47AC7E5700000000000000FA /* rootshell/Core/Foundation/Dictionary+FirstWins.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E5700000000000000FB /* rootshell/Core/Foundation/Dictionary+FirstWins.swift */; };
 		47AC7E57000000000000C7A1 /* rootshell/Features/KVM/Protocol/KVMHIDFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7B1 /* rootshell/Features/KVM/Protocol/KVMHIDFrame.swift */; };
 		47AC7E57000000000000C7A2 /* rootshell/Features/KVM/Protocol/KVMKeyMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7B2 /* rootshell/Features/KVM/Protocol/KVMKeyMap.swift */; };
 		47AC7E57000000000000C7A3 /* rootshell/Features/KVM/Protocol/KVMMediaFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AC7E57000000000000C7B3 /* rootshell/Features/KVM/Protocol/KVMMediaFrame.swift */; };
@@ -389,6 +390,12 @@
 		B3591BD73AB03C6E80CE17BC /* Debug-Standalone.xcconfig in Resources */ = {isa = PBXBuildFile; fileRef = 47511ACD2EDF598900696C18 /* Debug-Standalone.xcconfig */; };
 		B94DBCDE0D921F0B466A4BC0 /* shell-integration in CopyFiles */ = {isa = PBXBuildFile; fileRef = 477408652ED3F1880035CE92 /* shell-integration */; };
 		BC8D9C2CA7364122B84A32AA /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8D9C2CA7364122B84A32BB /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift */; };
+		BC8D9C2CA7364122B84A40AA /* rootshell/Features/SSH/Config/SSHConfig+AuthMethod.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8D9C2CA7364122B84A40BB /* rootshell/Features/SSH/Config/SSHConfig+AuthMethod.swift */; };
+		BC8D9C2CA7364122B84A41AA /* rootshell/Features/SSH/Keys/SSHPasswordDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8D9C2CA7364122B84A41BB /* rootshell/Features/SSH/Keys/SSHPasswordDraft.swift */; };
+		BC8D9C2CA7364122B84A42AA /* rootshell/Features/SSH/Keys/SSHPasswordKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8D9C2CA7364122B84A42BB /* rootshell/Features/SSH/Keys/SSHPasswordKeychain.swift */; };
+		BC8D9C2CA7364122B84A43AA /* rootshell/Features/SSH/Keys/SSHPasswordStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8D9C2CA7364122B84A43BB /* rootshell/Features/SSH/Keys/SSHPasswordStorage.swift */; };
+		BC8D9C2CA7364122B84A50AA /* rootshell/Features/SSH/Keys/KeySecurityOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8D9C2CA7364122B84A50BB /* rootshell/Features/SSH/Keys/KeySecurityOptions.swift */; };
+		BC8D9C2CA7364122B84A51AA /* rootshell/Features/SSH/Keys/SSHSavedPassword.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC8D9C2CA7364122B84A51BB /* rootshell/Features/SSH/Keys/SSHSavedPassword.swift */; };
 		C04E708DD052A9C9D380C0F0 /* helix-runtime in Resources */ = {isa = PBXBuildFile; fileRef = 474646252F3D90FC00AD763B /* helix-runtime */; platformFilters = (ios, xros, ); };
 		C08E8B37551F26BCF9EC3178 /* VPNTunnelExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 47VPN0032F460000BBCC0003 /* VPNTunnelExtension.appex */; platformFilters = (ios, xros, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C0A366EEF417DB1E3BDE5874 /* AppIconCRT.icon in Resources */ = {isa = PBXBuildFile; fileRef = 477738D62F9D0B6F009B5D30 /* AppIconCRT.icon */; };
@@ -734,6 +741,7 @@
 		47AC7E5700000000000000B7 /* rootshell/Features/Herdr/HerdrReplyFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Herdr/HerdrReplyFilter.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E5700000000000000B8 /* rootshell/Core/Terminal/TerminalGridReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/TerminalGridReports.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E5700000000000000B9 /* rootshell/Core/Foundation/ByteSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Foundation/ByteSearch.swift; sourceTree = SOURCE_ROOT; };
+		47AC7E5700000000000000FB /* rootshell/Core/Foundation/Dictionary+FirstWins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "rootshell/Core/Foundation/Dictionary+FirstWins.swift"; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7B1 /* rootshell/Features/KVM/Protocol/KVMHIDFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/KVM/Protocol/KVMHIDFrame.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7B2 /* rootshell/Features/KVM/Protocol/KVMKeyMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/KVM/Protocol/KVMKeyMap.swift; sourceTree = SOURCE_ROOT; };
 		47AC7E57000000000000C7B3 /* rootshell/Features/KVM/Protocol/KVMMediaFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/KVM/Protocol/KVMMediaFrame.swift; sourceTree = SOURCE_ROOT; };
@@ -910,6 +918,12 @@
 		ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Browser/Network/BrowserClientIdentity.swift; sourceTree = SOURCE_ROOT; };
 		ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift; sourceTree = SOURCE_ROOT; };
 		BC8D9C2CA7364122B84A32BB /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift; sourceTree = SOURCE_ROOT; };
+		BC8D9C2CA7364122B84A40BB /* rootshell/Features/SSH/Config/SSHConfig+AuthMethod.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "rootshell/Features/SSH/Config/SSHConfig+AuthMethod.swift"; sourceTree = SOURCE_ROOT; };
+		BC8D9C2CA7364122B84A41BB /* rootshell/Features/SSH/Keys/SSHPasswordDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/SSHPasswordDraft.swift; sourceTree = SOURCE_ROOT; };
+		BC8D9C2CA7364122B84A42BB /* rootshell/Features/SSH/Keys/SSHPasswordKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/SSHPasswordKeychain.swift; sourceTree = SOURCE_ROOT; };
+		BC8D9C2CA7364122B84A43BB /* rootshell/Features/SSH/Keys/SSHPasswordStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/SSHPasswordStorage.swift; sourceTree = SOURCE_ROOT; };
+		BC8D9C2CA7364122B84A50BB /* rootshell/Features/SSH/Keys/KeySecurityOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/KeySecurityOptions.swift; sourceTree = SOURCE_ROOT; };
+		BC8D9C2CA7364122B84A51BB /* rootshell/Features/SSH/Keys/SSHSavedPassword.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/SSH/Keys/SSHSavedPassword.swift; sourceTree = SOURCE_ROOT; };
 		DD1249A5776E91521A4BEA8A /* rootshell.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = rootshell.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F210A5E10000000000000002 /* rootshell/Features/TSSH/Transport/TSSHResizeController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/TSSH/Transport/TSSHResizeController.swift; sourceTree = SOURCE_ROOT; };
 		F210A5E20000000000000002 /* rootshell/Core/Persistence/TerminalAlternateScreenSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Persistence/TerminalAlternateScreenSnapshot.swift; sourceTree = SOURCE_ROOT; };
@@ -995,6 +1009,7 @@
 				Features/PortForwarding/SOCKS5Handler.swift,
 				Features/SSH/HostTrust/SSHHostKeyFormatter.swift,
 				Features/SSH/HostTrust/SSHHostPatternMatcher.swift,
+				Features/SSH/Keys/SSHPasswordKeychain.swift,
 				Features/TSSH/Config/TsshdServerCommand.swift,
 				Features/TSSH/Config/TSSHRelaySettings.swift,
 				Features/VPN/VPNConnectionDebugLogger.swift,
@@ -1027,6 +1042,7 @@
 				Features/SSH/Agent/Local/SSHAgentWireCodec.swift,
 				Features/SSH/HostTrust/SSHHostKeyFormatter.swift,
 				Features/SSH/HostTrust/SSHHostPatternMatcher.swift,
+				Features/SSH/Keys/SSHPasswordKeychain.swift,
 				Features/TSSH/Config/TsshdServerCommand.swift,
 				Features/TSSH/Config/TSSHRelaySettings.swift,
 				Features/VPN/VPNAgentBrokerProtocol.swift,
@@ -1531,6 +1547,7 @@
 				47AC7E5700000000000000B7 /* rootshell/Features/Herdr/HerdrReplyFilter.swift */,
 				47AC7E5700000000000000B8 /* rootshell/Core/Terminal/TerminalGridReports.swift */,
 				47AC7E5700000000000000B9 /* rootshell/Core/Foundation/ByteSearch.swift */,
+				47AC7E5700000000000000FB /* rootshell/Core/Foundation/Dictionary+FirstWins.swift */,
 				4E8C080100000000000000B1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift */,
 				4E8C080100000000000000B2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift */,
 				4E8C080100000000000000B3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift */,
@@ -1631,6 +1648,12 @@
 				4B5A0C1E000000000000B04 /* rootshell/Features/Browser/BrowserAddressInput.swift */,
 				ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */,
 				ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */,
+				BC8D9C2CA7364122B84A40BB /* rootshell/Features/SSH/Config/SSHConfig+AuthMethod.swift */,
+				BC8D9C2CA7364122B84A50BB /* rootshell/Features/SSH/Keys/KeySecurityOptions.swift */,
+				BC8D9C2CA7364122B84A51BB /* rootshell/Features/SSH/Keys/SSHSavedPassword.swift */,
+				BC8D9C2CA7364122B84A41BB /* rootshell/Features/SSH/Keys/SSHPasswordDraft.swift */,
+				BC8D9C2CA7364122B84A43BB /* rootshell/Features/SSH/Keys/SSHPasswordStorage.swift */,
+				BC8D9C2CA7364122B84A42BB /* rootshell/Features/SSH/Keys/SSHPasswordKeychain.swift */,
 				BC8D9C2CA7364122B84A32BB /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift */,
 				6D9C9E0DD34BCFA9DA3B41BB /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift */,
 				FBD991A9CCD341A982AE45BB /* rootshell/UI/Tabs/TabHoverInput.swift */,
@@ -2679,6 +2702,7 @@
 				47AC7E5700000000000000A7 /* rootshell/Features/Herdr/HerdrReplyFilter.swift in Sources */,
 				47AC7E5700000000000000A8 /* rootshell/Core/Terminal/TerminalGridReports.swift in Sources */,
 				47AC7E5700000000000000A9 /* rootshell/Core/Foundation/ByteSearch.swift in Sources */,
+				47AC7E5700000000000000FA /* rootshell/Core/Foundation/Dictionary+FirstWins.swift in Sources */,
 				4E8C080100000000000000A1 /* rootshell/Features/HerdrCore/HerdrCoreWire.swift in Sources */,
 				4E8C080100000000000000A2 /* rootshell/Features/HerdrCore/HerdrCoreProtocol.swift in Sources */,
 				4E8C080100000000000000A3 /* rootshell/Features/HerdrCore/HerdrCoreTerminalStore.swift in Sources */,
@@ -2779,6 +2803,12 @@
 				4B5A0C1E000000000000A04 /* rootshell/Features/Browser/BrowserAddressInput.swift in Sources */,
 				ACD412BF10A100221100AA01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift in Sources */,
 				ACD412BF10A100221100AA02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift in Sources */,
+				BC8D9C2CA7364122B84A40AA /* rootshell/Features/SSH/Config/SSHConfig+AuthMethod.swift in Sources */,
+				BC8D9C2CA7364122B84A50AA /* rootshell/Features/SSH/Keys/KeySecurityOptions.swift in Sources */,
+				BC8D9C2CA7364122B84A51AA /* rootshell/Features/SSH/Keys/SSHSavedPassword.swift in Sources */,
+				BC8D9C2CA7364122B84A41AA /* rootshell/Features/SSH/Keys/SSHPasswordDraft.swift in Sources */,
+				BC8D9C2CA7364122B84A43AA /* rootshell/Features/SSH/Keys/SSHPasswordStorage.swift in Sources */,
+				BC8D9C2CA7364122B84A42AA /* rootshell/Features/SSH/Keys/SSHPasswordKeychain.swift in Sources */,
 				BC8D9C2CA7364122B84A32AA /* rootshell/Features/SSH/Views/ConnectionPlacementPicker.swift in Sources */,
 				6D9C9E0DD34BCFA9DA3B41AA /* rootshell/Features/ExternalDisplay/ExternalPreviewLayout.swift in Sources */,
 				FBD991A9CCD341A982AE45AA /* rootshell/UI/Tabs/TabHoverInput.swift in Sources */,

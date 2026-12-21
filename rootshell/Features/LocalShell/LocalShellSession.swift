@@ -91,7 +91,6 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         case gitPasswordPrompt(GitCommandParser.GitCommandConfig)  // Waiting for git --password input
         case aiCommitPrompt(request: GitEditorRequest, message: String)  // Waiting for commit/edit/abort after AI message
         case hostKeyPrompt(CheckedContinuation<HostKeyValidationResult, Never>)  // Waiting for host key response
-        case savePasswordPrompt(host: String, port: Int, username: String, password: String)  // Prompt to save password after successful SSH
         case scriptRunning                 // Shell script interpreter active
         case scriptReadPrompt              // Script waiting for `read` builtin input
         case wasmRunning                   // .wasm binary executing in the WKWebView-hosted runtime
@@ -200,10 +199,6 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     // This is the CWD of the local shell before launching an embedded session
     var currentWorkingDirectory: String?
 
-    // Save password prompt state
-    var savePasswordResponseBuffer = ""
-    var pendingPasswordToSave: (host: String, port: Int, username: String, password: String)?
-
     // SSH Copy ID state
     var embeddedSSHCopyID: SSHCopyID?
     var lastAttemptedSSHCopyIDCommand: SSHCopyIDParsedCommand?
@@ -268,12 +263,6 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
     // Async command handle for ios_system_async
     // Protected by pidLock
     nonisolated(unsafe) var currentCommand: OpaquePointer? // ios_command_t*
-
-    // Caches gitCommandNeedsInterception per command string — the check needs
-    // a sync MainActor hop and interceptedAppCommand runs 3-4x per script
-    // command. Cleared on each top-level submission. Protected by its lock.
-    nonisolated(unsafe) var gitClassificationCache: [String: Bool] = [:]
-    nonisolated let gitClassificationLock = UnfairLock()
 
     // Track whether a force-kill fallback timer is already pending (prevents double Ctrl-C stacking)
     // Protected by pidLock
@@ -437,7 +426,7 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         switch sessionMode {
         case .passwordPrompt, .scpPasswordPrompt, .sftpPasswordPrompt, .moshPasswordPrompt,
              .trzszPasswordPrompt, .sshCopyIDPasswordPrompt, .gitPasswordPrompt, .aiCommitPrompt,
-             .hostKeyPrompt, .savePasswordPrompt, .scriptReadPrompt:
+             .hostKeyPrompt, .scriptReadPrompt:
             return true
         // Listed out so a new prompt mode has to be sorted here.
         case .localShell, .sshSession, .scpTransfer, .sftpSession, .moshSession, .trzszSession,
@@ -969,15 +958,6 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
             displayPrompt()
             return
 
-        case .savePasswordPrompt:
-            Self.logger.info("[Ctrl-C] Cancelling save password prompt")
-            savePasswordResponseBuffer = ""
-            sessionMode = .localShell
-            pendingPasswordToSave = nil
-            onOutput?(normalizeLineEndings("^C\n"))
-            displayPrompt()
-            return
-
         case .aiCommitPrompt(let request, _):
             Self.logger.info("[Ctrl-C] Cancelling AI commit prompt")
             sessionMode = .localShell
@@ -1440,13 +1420,6 @@ final class LocalShellSession: TerminalSession, EmbeddedConnectionConfigProvidin
         if case .hostKeyPrompt = sessionMode {
             guard let text = String(data: data, encoding: .utf8) else { return }
             for char in text { handleHostKeyInput(char) }
-            return
-        }
-
-        // Handle save password prompt mode
-        if case .savePasswordPrompt = sessionMode {
-            guard let text = String(data: data, encoding: .utf8) else { return }
-            for char in text { handleSavePasswordInput(char) }
             return
         }
 
