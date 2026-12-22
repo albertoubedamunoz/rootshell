@@ -80,13 +80,12 @@ final class YubiKeySlotManager {
 
             let pivSlot = slot.toYubiKitSlot
 
-            // Delete the certificate from the slot using new SDK
-            // This is what discovery reads, so deleting it makes the slot appear empty
+            // Discovery reads the certificate, so deleting it makes the slot
+            // appear empty. A hybrid key also has a stored seed to remove.
             do {
-                try await session.deleteCertificate(in: pivSlot)
+                try await PIVHybridStorage.deleteCertificateAndHybrid(session: session, slot: pivSlot)
                 Self.logger.info("Certificate deleted from slot \(slot.rawValue)")
-            } catch {
-                // SDK uses typed throws(PIVSessionError)
+            } catch let error as PIVSessionError {
                 throw YubiKeyError.keyDeletionFailed(String(describing: error))
             }
 
