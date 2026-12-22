@@ -487,7 +487,6 @@ extension Ghostty {
         }
         var foregroundProgramCardTask: Task<Void, Never>?
         var localForegroundProbeTask: Task<Void, Never>?
-        var localForegroundPollTask: Task<Void, Never>?
         /// Last resolved local foreground group; a new one means a new job.
         var localForegroundProcessGroup: Int32?
         var loginShellProbeTask: Task<Void, Never>?
@@ -5618,6 +5617,10 @@ extension Ghostty.TerminalView: TerminalKeyboardAccessoryHost {
     }
 
     var keyboardHideIntentWindow: UIWindow? { window }
+
+    func keyboardSetPinHint(shown: Bool) {
+        if state.showsKeyboardPinHint != shown { state.showsKeyboardPinHint = shown }
+    }
 
     func keyboardSetSoftwareKeyboardRequested(_ requested: Bool) {
         // TerminalView switches between the system keyboard and its empty

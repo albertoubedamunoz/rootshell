@@ -210,6 +210,7 @@
 		47AF05A00000000000000A03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05A00000000000000B03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift */; };
 		47AF05A00000000000000A04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05A00000000000000B04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift */; };
 		47AF05A00000000000000A05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05A00000000000000B05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift */; };
+		47AF05A00000000000000A06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF05A00000000000000B06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift */; };
 		47AF06430000000000000B01 /* rootshell/Features/ListeningPorts/RemotePort.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF06430000000000000A01 /* rootshell/Features/ListeningPorts/RemotePort.swift */; };
 		47AF06430000000000000B02 /* rootshell/Features/ListeningPorts/RemotePortScanCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF06430000000000000A02 /* rootshell/Features/ListeningPorts/RemotePortScanCommand.swift */; };
 		47AF06500000000000000A01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF06500000000000000B01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift */; };
@@ -218,6 +219,8 @@
 		47AF07890000000000000B01 /* rootshell/Core/Shell/CursorTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF07890000000000000A01 /* rootshell/Core/Shell/CursorTracker.swift */; };
 		47AF07900000000000000B01 /* rootshell/Core/Terminal/HistoryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF07900000000000000A01 /* rootshell/Core/Terminal/HistoryManager.swift */; };
 		47AF08540000000000000A01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */; };
+		47AF08950000000000000A01 /* rootshell/Features/Rex/RexFocusGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08950000000000000B01 /* rootshell/Features/Rex/RexFocusGate.swift */; };
+		47AF08950000000000000A02 /* rootshell/Core/Terminal/SplitTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF08950000000000000B02 /* rootshell/Core/Terminal/SplitTree.swift */; };
 		47AF0C8B0000000000000A01 /* rootshell/Features/Mosh/Errors/MoshError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B01 /* rootshell/Features/Mosh/Errors/MoshError.swift */; };
 		47AF0C8B0000000000000A02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift */; };
 		47AF0C8B0000000000000A03 /* rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AF0C8B0000000000000B03 /* rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift */; };
@@ -392,6 +395,8 @@
 		A5B221CDCC1085FC7B70D516 /* AppIconRadicalNord.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A100082F9D0BCD009B5D30 /* AppIconRadicalNord.icon */; };
 		A7C40E52334118891C3DBD23 /* AppIconRadicalRosePine.icon in Resources */ = {isa = PBXBuildFile; fileRef = 47A100092F9D0BCD009B5D30 /* AppIconRadicalRosePine.icon */; };
 		A9BBF874025632A0FE5F4495 /* SwiftkubeClient in Frameworks */ = {isa = PBXBuildFile; productRef = 477408A42ED5F6B60035CE92 /* SwiftkubeClient */; };
+		AA0130032F8A000000000003 /* nvim in Frameworks */ = {isa = PBXBuildFile; platformFilter = ios; productRef = AA0130022F8A000000000002 /* nvim */; };
+		AA0130042F8A000000000004 /* nvim in Frameworks */ = {isa = PBXBuildFile; platformFilter = ios; productRef = AA0130022F8A000000000002 /* nvim */; };
 		ACD412BF10A100221100AA01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD412BF10A100221100BB01 /* rootshell/Features/Browser/Network/BrowserClientIdentity.swift */; };
 		ACD412BF10A100221100AA02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD412BF10A100221100BB02 /* rootshell/Features/HTTPCapture/CA/CaptureCertificateBuilder.swift */; };
 		B309C92A24773E9EEAAD44F9 /* Wasm in Resources */ = {isa = PBXBuildFile; fileRef = 47WASM00000000000000001 /* Wasm */; platformFilters = (ios, xros, ); };
@@ -833,6 +838,7 @@
 		47AF05A00000000000000B03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ProgramIdentity/ProgramCatalog.swift; sourceTree = SOURCE_ROOT; };
 		47AF05A00000000000000B04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ProgramIdentity/ShellProgramReports.swift; sourceTree = SOURCE_ROOT; };
 		47AF05A00000000000000B05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift; sourceTree = SOURCE_ROOT; };
+		47AF05A00000000000000B06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift; sourceTree = SOURCE_ROOT; };
 		47AF06430000000000000A01 /* rootshell/Features/ListeningPorts/RemotePort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ListeningPorts/RemotePort.swift; sourceTree = SOURCE_ROOT; };
 		47AF06430000000000000A02 /* rootshell/Features/ListeningPorts/RemotePortScanCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/ListeningPorts/RemotePortScanCommand.swift; sourceTree = SOURCE_ROOT; };
 		47AF06500000000000000B01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Tmux/TmuxLocalFocusGate.swift; sourceTree = SOURCE_ROOT; };
@@ -841,6 +847,8 @@
 		47AF07890000000000000A01 /* rootshell/Core/Shell/CursorTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Shell/CursorTracker.swift; sourceTree = SOURCE_ROOT; };
 		47AF07900000000000000A01 /* rootshell/Core/Terminal/HistoryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/HistoryManager.swift; sourceTree = SOURCE_ROOT; };
 		47AF08540000000000000B01 /* rootshell/Features/Mosh/Config/MoshPortRange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Config/MoshPortRange.swift; sourceTree = SOURCE_ROOT; };
+		47AF08950000000000000B01 /* rootshell/Features/Rex/RexFocusGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Rex/RexFocusGate.swift; sourceTree = SOURCE_ROOT; };
+		47AF08950000000000000B02 /* rootshell/Core/Terminal/SplitTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Core/Terminal/SplitTree.swift; sourceTree = SOURCE_ROOT; };
 		47AF0C8B0000000000000B01 /* rootshell/Features/Mosh/Errors/MoshError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Errors/MoshError.swift; sourceTree = SOURCE_ROOT; };
 		47AF0C8B0000000000000B02 /* rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Protocol/MoshProtocolConstants.swift; sourceTree = SOURCE_ROOT; };
 		47AF0C8B0000000000000B03 /* rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = rootshell/Features/Mosh/Protocol/Crypto/MoshBase64Key.swift; sourceTree = SOURCE_ROOT; };
@@ -1313,6 +1321,7 @@
 				47CD00001400000000000000 /* ripgrep_ios in Frameworks */,
 				47CD00001500000000000000 /* TrzszSSH in Frameworks */,
 				47CD00001600000000000000 /* libgit2 in Frameworks */,
+				AA0130042F8A000000000004 /* nvim in Frameworks */,
 				47A0B0042F8A000000000004 /* vim in Frameworks */,
 				47CD00001900000000000000 /* Yams in Frameworks */,
 				47S3PKG32FF40000AABB0003 /* SotoS3 in Frameworks */,
@@ -1353,6 +1362,7 @@
 				47FF768D2F33DD6900DFD408 /* TrzszSSH in Frameworks */,
 				47TSKT0012FC00000AABB0001 /* TsshKit in Frameworks */,
 				47LG20012F680000AABB0001 /* libgit2 in Frameworks */,
+				AA0130032F8A000000000003 /* nvim in Frameworks */,
 				47A0B0032F8A000000000003 /* vim in Frameworks */,
 				477408932ED51B9F0035CE92 /* Yams in Frameworks */,
 				47S3PKG42FF40000AABB0004 /* SotoS3 in Frameworks */,
@@ -1591,6 +1601,8 @@
 				5245580000000000000000F1 /* rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift */,
 				5245580000000000000000BF /* rootshell/Features/Rex/RexInputQueue.swift */,
 				5245580000000000000000D1 /* rootshell/Features/Rex/RexGridPolicy.swift */,
+				47AF08950000000000000B01 /* rootshell/Features/Rex/RexFocusGate.swift */,
+				47AF08950000000000000B02 /* rootshell/Core/Terminal/SplitTree.swift */,
 				5245580000000000000000D2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift */,
 				5245580000000000000000D3 /* rootshell/Features/Rex/Protocol/RexTar.swift */,
 				5245580000000000000000D4 /* rootshell/Features/Rex/RexCopyCommand.swift */,
@@ -1646,6 +1658,7 @@
 				47AF05A00000000000000B03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift */,
 				47AF05A00000000000000B04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift */,
 				47AF05A00000000000000B05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift */,
+				47AF05A00000000000000B06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift */,
 				47AF04310000000000000B01 /* rootshell/Features/Tmux/TmuxWindowCloseState.swift */,
 				47AF06500000000000000B01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift */,
 				47AF06510000000000000B01 /* rootshell/Features/Tmux/TmuxGatewayJobGuard.swift */,
@@ -1919,6 +1932,7 @@
 				47564E4300000000000000B2 /* RFBTransport */,
 				47RGP0012F680000AABB0001 /* ripgrep_ios */,
 				47BTP0012F680000AABB0001 /* bat_ios */,
+				AA0130022F8A000000000002 /* nvim */,
 				47A0B0022F8A000000000002 /* vim */,
 				47IOS0012FA00000AABB0001 /* ios_system */,
 				47JOE0012FA00000AABB0001 /* joe */,
@@ -1995,6 +2009,7 @@
 				47564E4300000000000000B2 /* RFBTransport */,
 				47RGP0012F680000AABB0001 /* ripgrep_ios */,
 				47BTP0012F680000AABB0001 /* bat_ios */,
+				AA0130022F8A000000000002 /* nvim */,
 				47A0B0022F8A000000000002 /* vim */,
 				47IOS0012FA00000AABB0001 /* ios_system */,
 				47JOE0012FA00000AABB0001 /* joe */,
@@ -2247,6 +2262,7 @@
 				47564E4300000000000000A1 /* XCRemoteSwiftPackageReference "rootshell-vnc" */,
 				47RGP0002F680000AABB0000 /* XCRemoteSwiftPackageReference "ripgrep-rootshell" */,
 				47BTP0002F680000AABB0000 /* XCRemoteSwiftPackageReference "bat-rootshell" */,
+				AA0130012F8A000000000001 /* XCRemoteSwiftPackageReference "neovim-rootshell" */,
 				47A0B0012F8A000000000001 /* XCRemoteSwiftPackageReference "vim-rootshell" */,
 				47IOS0002FA00000AABB0000 /* XCRemoteSwiftPackageReference "ios_system-rootshell" */,
 				47JOE0002FA00000AABB0000 /* XCRemoteSwiftPackageReference "joe-rootshell" */,
@@ -2756,6 +2772,8 @@
 				5245580000000000000000E1 /* rootshell/Features/SSH/Discovery/RexSavedHostDiscovery.swift in Sources */,
 				5245580000000000000000AF /* rootshell/Features/Rex/RexInputQueue.swift in Sources */,
 				5245580000000000000000C1 /* rootshell/Features/Rex/RexGridPolicy.swift in Sources */,
+				47AF08950000000000000A01 /* rootshell/Features/Rex/RexFocusGate.swift in Sources */,
+				47AF08950000000000000A02 /* rootshell/Core/Terminal/SplitTree.swift in Sources */,
 				5245580000000000000000C2 /* rootshell/Features/Rex/Protocol/RexClientActions.swift in Sources */,
 				5245580000000000000000C3 /* rootshell/Features/Rex/Protocol/RexTar.swift in Sources */,
 				5245580000000000000000C4 /* rootshell/Features/Rex/RexCopyCommand.swift in Sources */,
@@ -2811,6 +2829,7 @@
 				47AF05A00000000000000A03 /* rootshell/Features/ProgramIdentity/ProgramCatalog.swift in Sources */,
 				47AF05A00000000000000A04 /* rootshell/Features/ProgramIdentity/ShellProgramReports.swift in Sources */,
 				47AF05A00000000000000A05 /* rootshell/Features/ProgramIdentity/ShellProgramReportEncoder.swift in Sources */,
+				47AF05A00000000000000A06 /* rootshell/Features/ProgramIdentity/LocalForegroundPoller.swift in Sources */,
 				47AF04310000000000000A01 /* rootshell/Features/Tmux/TmuxWindowCloseState.swift in Sources */,
 				47AF06500000000000000A01 /* rootshell/Features/Tmux/TmuxLocalFocusGate.swift in Sources */,
 				47AF06510000000000000A01 /* rootshell/Features/Tmux/TmuxGatewayJobGuard.swift in Sources */,
@@ -7521,7 +7540,7 @@
 			repositoryURL = "https://github.com/kitknox/ios_system-rootshell.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.1.8;
+				version = 0.1.9;
 			};
 		};
 		47JOE0002FA00000AABB0000 /* XCRemoteSwiftPackageReference "joe-rootshell" */ = {
@@ -7602,6 +7621,14 @@
 			requirement = {
 				kind = exactVersion;
 				version = 0.2.41;
+			};
+		};
+		AA0130012F8A000000000001 /* XCRemoteSwiftPackageReference "neovim-rootshell" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/kitknox/neovim-rootshell.git";
+			requirement = {
+				kind = revision;
+				revision = afeaee8cb4fb0056e09884d312147cac65d3765d;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -7796,6 +7823,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 47XZPKG02FF00000AABB0000 /* XCRemoteSwiftPackageReference "xz_ios-rootshell" */;
 			productName = xz_ios;
+		};
+		AA0130022F8A000000000002 /* nvim */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0130012F8A000000000001 /* XCRemoteSwiftPackageReference "neovim-rootshell" */;
+			productName = nvim;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

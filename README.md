@@ -6,7 +6,11 @@
 
 <p align="center">A free, Metal-accelerated terminal emulator for iPhone, iPad, Vision Pro, and Mac.</p>
 
-**[Website](https://www.rootshell.com)** · **[App Store](https://apps.apple.com/app/rootshell-local-terminal-ssh/id6755794662)** · **[App Store (China)](https://apps.apple.com/app/rootshell-%E6%9C%AC%E5%9C%B0%E7%BB%88%E7%AB%AF-ssh/id6763402687)** · **[Changelog](CHANGELOG.md)** · **[TestFlight Beta](https://testflight.apple.com/join/DEVnH3N2)** · **[macOS Download](https://www.rootshell.com/downloads/rootshell-macos-latest.tar.xz)**
+<p align="center">
+  <a href="https://discord.gg/EpndzfR4qW"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white" alt="Join the rootshell community on Discord"></a>
+</p>
+
+**[Website](https://www.rootshell.com)** · **[Discord](https://discord.gg/EpndzfR4qW)** · **[App Store](https://apps.apple.com/app/rootshell-local-terminal-ssh/id6755794662)** · **[App Store (China)](https://apps.apple.com/app/rootshell-%E6%9C%AC%E5%9C%B0%E7%BB%88%E7%AB%AF-ssh/id6763402687)** · **[Changelog](CHANGELOG.md)** · **[TestFlight Beta](https://testflight.apple.com/join/DEVnH3N2)** · **[macOS Download](https://www.rootshell.com/downloads/rootshell-macos-latest.tar.xz)**
 
 <a href="https://apps.apple.com/app/rootshell-local-terminal-ssh/id6755794662">
   <img src="https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/en-us?size=250x83" alt="Download on the App Store" height="60">
@@ -69,9 +73,11 @@ brew install --cask rootshell
 
 ### Updating the standalone Mac app
 
-Open **Settings → General → Software Updates** to see the installed build and when rootshell last checked. By default, **Notify Me** checks daily while the app is running and asks before downloading. Choose **Install on Quit** to download updates in the background and install them when you next quit rootshell. Some updates require approval. Choose **Off** for manual checks only.
+Open **Settings → General → Software Updates** to see the installed build, the last check and the next scheduled check. By default, **Notify Me** checks daily while rootshell is running and asks before downloading. Choose **Off** for manual checks only.
 
-If you keep terminals open for days, use **Review Update…** in the rootshell menu to see a pending update without quitting. You can finish your work before restarting.
+Choosing **Install on Quit** starts a check right away. With this setting on, **Check for Updates…** also downloads eligible updates in the background. If an update needs your approval, choose **Review Update…** in the rootshell menu.
+
+Once you see **Ready to Install on Quit**, finish your work and quit rootshell with **⌘Q** to install the update. Closing a window can leave rootshell running. To restart right away, choose **Install and Relaunch…** and confirm in the dialog.
 
 ## Key Features
 
