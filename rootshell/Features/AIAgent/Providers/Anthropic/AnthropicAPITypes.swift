@@ -71,7 +71,6 @@ nonisolated struct AnthropicRequest: Encodable {
         system: String?,
         maxTokens: Int,
         tools: [AnthropicTool]? = nil,
-        temperature: Double? = nil,
         thinking: AnthropicThinkingConfig? = nil,
         outputConfig: AnthropicOutputConfig? = nil
     ) {
@@ -83,7 +82,7 @@ nonisolated struct AnthropicRequest: Encodable {
         self.max_tokens = maxTokens
         self.tools = tools?.isEmpty == true ? nil : tools
         self.stream = nil
-        self.temperature = temperature
+        self.temperature = nil
         self.thinking = thinking
         self.output_config = outputConfig
         self.fallbacks = nil
@@ -166,6 +165,8 @@ nonisolated enum AnthropicContentBlock: Encodable {
     case redactedThinking(AnthropicRedactedThinkingBlock)
     case toolUse(AnthropicToolUseBlock)
     case toolResult(AnthropicToolResultBlock)
+    /// Replayed exactly as received
+    case fallback([String: AnyCodableValue])
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
@@ -179,6 +180,8 @@ nonisolated enum AnthropicContentBlock: Encodable {
         case .toolUse(let block):
             try container.encode(block)
         case .toolResult(let block):
+            try container.encode(block)
+        case .fallback(let block):
             try container.encode(block)
         }
     }
