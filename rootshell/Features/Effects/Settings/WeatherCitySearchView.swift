@@ -1,9 +1,30 @@
 // WeatherCitySearchView.swift
 // rootshell
 
-#if !CHINA_BUILD
-import SwiftUI
+import CoreLocation
 import MapKit
+import RootshellEffects
+import SwiftUI
+
+/// The chosen city, leading to the search for another.
+struct WeatherCityRow: View {
+    let city: WeatherCity?
+    let onSelect: (WeatherCity) -> Void
+
+    var body: some View {
+        NavigationLink {
+            WeatherCitySearchView(onSelect: onSelect)
+                .settingsCloseItem()
+        } label: {
+            HStack {
+                Text("City")
+                Spacer()
+                Text(city?.name ?? String(localized: "Choose…", comment: "Live Weather city placeholder"))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
 
 struct WeatherCitySearchView: View {
     let onSelect: (WeatherCity) -> Void
@@ -52,7 +73,7 @@ struct WeatherCitySearchView: View {
             try? await Task.sleep(for: .milliseconds(350))
             searchFocused = true
         }
-        .navigationTitle(String(localized: "Weather City", comment: "Live Weather city search title"))
+        .navigationTitle("City")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -142,4 +163,3 @@ final class WeatherCitySearchModel: NSObject, MKLocalSearchCompleterDelegate {
         MainActor.assumeIsolated { results = [] }
     }
 }
-#endif
