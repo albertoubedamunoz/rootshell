@@ -362,12 +362,13 @@ final class TrzszGoTransport: NSObject {
     }
 
     /// Go→Swift: tsshd's heartbeat checker entered or left the timeout state.
-    /// On recovery the activity cache is stamped forward — the transition is
-    /// proof the remote answered. While backgrounded the event is dropped;
+    /// Either way it carries when the remote last answered. The cache can be
+    /// seconds behind that on an idle session, which would make the silence
+    /// look longer than it is. While backgrounded the event is dropped;
     /// the foreground resume path calls `requestActivityRefresh()`, which
     /// reconciles from Go's authoritative state.
     nonisolated func handleHealthTransitionFromGoCallback(isTimeout: Bool, lastActiveMs: Int64) {
-        if !isTimeout, lastActiveMs > 0 {
+        if lastActiveMs > 0 {
             activityCache.withLock { current in
                 if lastActiveMs > current { current = lastActiveMs }
             }
@@ -1136,6 +1137,11 @@ final class TrzszGoTransport: NSObject {
                 }
             }
         }
+    }
+
+    /// Calls back once all input given to `send` so far has been written.
+    nonisolated func whenSent(_ done: @escaping @Sendable () -> Void) {
+        sendQueue.async(execute: done)
     }
 
     private func reportWriteError(_ error: Error, for session: TSSHSessionRef) {
