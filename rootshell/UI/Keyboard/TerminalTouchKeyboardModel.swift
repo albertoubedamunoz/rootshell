@@ -281,6 +281,11 @@ nonisolated enum TerminalTouchKeyboardModel {
         value.isFinite ? min(1, max(0, value)) : 0.25
     }
 
+    static let neonBrightnessRange = 0.2...1.0
+    static func neonBrightness(_ value: Double) -> Double {
+        value.isFinite ? min(neonBrightnessRange.upperBound, max(neonBrightnessRange.lowerBound, value)) : 1
+    }
+
     enum Modifier: Int, CaseIterable, Sendable {
         // Matches KeyModifiers without importing UIKit into the model.
         case control = 1, alt = 2, command = 4, shift = 8
@@ -1082,6 +1087,17 @@ nonisolated enum TerminalTouchKeyboardModel {
             defer { x += unit * key.weight }
             return CGRect(x: x, y: y, width: unit * key.weight, height: height)
         }
+    }
+
+    /// The character preview over a phone's portrait keys; its legends are sized for this height.
+    static let phonePreviewSize = CGSize(width: 52, height: 55)
+
+    /// Wider keys (landscape, iPad, Duo's inner display) get a preview that
+    /// overhangs them as far as a phone's does, and a little more height.
+    static func previewSize(key: CGSize) -> CGSize {
+        let width = max(phonePreviewSize.width, (key.width + 12).rounded())
+        let rise = min(10, (width - phonePreviewSize.width) / 4)
+        return CGSize(width: width, height: max(phonePreviewSize.height, (key.height + rise).rounded()))
     }
 
     /// Space the toolbar leaves between a pinned section and the keys beside it.

@@ -109,6 +109,8 @@ class TerminalTouchKeycap: UIView {
     }
 
     private var badge: UILabel?
+    /// The badge's distance from the plate's right and bottom edges.
+    var badgeInset: CGSize { CGSize(width: 8, height: 3) }
 
     /// A small muted tag pinned to the plate's bottom-right corner, like the
     /// language code on Space. Callers refresh it after `updateColor()`.
@@ -131,8 +133,8 @@ class TerminalTouchKeycap: UIView {
         badge.textColor = label.textColor.withAlphaComponent(0.45)
         badge.sizeToFit()
         // Flexible left/top margins keep it in the corner as the plate resizes.
-        badge.frame.origin = CGPoint(x: plate.bounds.width - badge.frame.width - 8,
-                                     y: plate.bounds.height - badge.frame.height - 3)
+        badge.frame.origin = CGPoint(x: plate.bounds.width - badge.frame.width - badgeInset.width,
+                                     y: plate.bounds.height - badge.frame.height - badgeInset.height)
     }
     func updateColor() {}
     func finishVisualTransition() {}
@@ -142,14 +144,15 @@ class TerminalTouchKeycap: UIView {
 class TerminalTouchKeyPreview: UIView {
     let label = UILabel()
     var palette: TerminalTouchKeyboardPalette?
-    /// The lowercase legend; capitals derive from it as keycaps do.
+    /// The lowercase legend at the phone size; capitals derive from it as keycaps do.
     var legend: (size: CGFloat, weight: UIFont.Weight) = (32, .regular)
     func legendFont(size: CGFloat, weight: UIFont.Weight) -> UIFont { .systemFont(ofSize: size, weight: weight) }
     var text: String? {
         get { label.text }
         set {
             label.text = newValue
-            label.font = legendFont(size: legend.size * TerminalTouchLegend.scale(newValue),
+            let grown = bounds.height / TerminalTouchKeyboardModel.phonePreviewSize.height
+            label.font = legendFont(size: legend.size * grown * TerminalTouchLegend.scale(newValue),
                                     weight: TerminalTouchLegend.weight(legend.weight, for: newValue))
         }
     }

@@ -1171,9 +1171,14 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                      UIAccessibility.darkerSystemColorsStatusDidChangeNotification, Notification.Name.settingsDidChange,
                      Notification.Name.duoDisplayDidChange,
                      KeyboardToolbarManager.layoutDidChangeNotification] {
-            let token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            let token = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let changed = note.userInfo?[SettingsChange.userInfoKeys] as? [String]
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    if changed == [Settings.Keyboard.touchNeonBrightness.name] {
+                        self.refreshNeonBrightness()
+                        return
+                    }
                     if name == UIAccessibility.reduceMotionStatusDidChangeNotification
                         || name == Notification.Name.NSProcessInfoPowerStateDidChange {
                         // Changing visual policy must not cancel a held key,
@@ -1325,6 +1330,15 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         updatePrediction()
     }
 
+    /// Relights the keys in place: rebuilding them for every step of the slider makes the keyboard flash.
+    private func refreshNeonBrightness() {
+        guard keyboardStyle == .neonGrid else { return }
+        allKeycaps.forEach { $0.updateColor() }
+        preview.palette = keycapPalette
+        updateModifierAppearance()
+        retroBackdrop?.setNeedsLayout()
+    }
+
     private func refreshSettings() {
         let style = styleOverride ?? SettingsStore.shared.value(Settings.Keyboard.touchStyle)
         if keyboardStyle != style {
@@ -1450,8 +1464,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         for cap in controls + toolbarMiddleButtons.map(\.keycap) {
             configureToolbarSurface(for: cap)
         }
-        (controls + rows.flatMap { $0 }).forEach { $0.palette = keycapPalette }
-        (drawerButtons + allToolbarRowButtons).forEach { $0.updatePalette(keycapPalette) }
+        renderBeigeCaps {
+            (controls + rows.flatMap { $0 }).forEach { $0.palette = keycapPalette }
+            (drawerButtons + allToolbarRowButtons).forEach { $0.updatePalette(keycapPalette) }
+        }
         refreshWritingAssistance()
         rebuildToolbarDrawers()
         updateModifierAppearance()
@@ -1589,10 +1605,57 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         let lights = design == .neonGrid
             ? rows.flatMap { $0 }.filter { !$0.isHidden }.compactMap { ($0 as? TerminalTouchRetroKeycap)?.floorLight } : []
         backdrop.configure(design: design, palette: palette, rows: styleBackdropBands, keys: lights,
+                           wells: design == .beigeBox ? beigeWells : [],
                            active: window != nil && !isHidden && !effectsSuspended)
         for case let cap as TerminalTouchRetroKeycap in allKeycaps {
             cap.backdrop = backdrop
         }
+        if design == .beigeBox { lightBeigeCaps(over: backdrop) }
+    }
+
+    /// Where Beige Box's case opens around the keys. Keys that scroll share one
+    /// opening the size of what they scroll in.
+    private var beigeWells: [CGRect] {
+        func footprints(_ caps: [TerminalTouchKeycap]) -> [CGRect] {
+            caps.filter { !$0.isHidden }.compactMap { ($0 as? TerminalTouchRetroKeycap)?.footprint }
+        }
+        func strip(_ row: UIScrollView) -> CGRect {
+            var frame = row.frame
+            frame.size.width = min(frame.width, row.contentSize.width)
+            return frame.insetBy(dx: 1.25, dy: 4)
+        }
+        var openings: [[CGRect]] = []
+        if !clearsToolbarBand {
+            openings += toolbarDrawerRows.map { [strip($0)] }
+            openings.append(footprints(controls) + (toolbarMiddleRow.map { [strip($0)] } ?? []))
+        }
+        if drawerOpen, !isToolbarOnly {
+            openings += drawer.contentSize.height > drawer.bounds.height + 1 ? [[drawer.frame]]
+                : [drawerButtons.map { $0.frame.offsetBy(dx: drawer.frame.minX, dy: drawer.frame.minY) }]
+        }
+        return TerminalTouchRetroArtwork.beigeWells(openings + rows.map(footprints))
+    }
+
+    /// Sets each cap for its place under the lamp, then renders all of them at once.
+    private func lightBeigeCaps(over backdrop: UIView) {
+        let scale = traitCollection.displayScale, dark = palette.map { !$0.isLight } ?? (traitCollection.userInterfaceStyle == .dark)
+        for case let cap as TerminalTouchRetroKeycap in controls + rows.flatMap({ $0 }) {
+            let center = CGPoint(x: cap.frame.midX, y: cap.frame.midY)
+            cap.lean = TerminalTouchRetroArtwork.beigeLean(x: center.x, width: bounds.width, scale: scale)
+            cap.dim = TerminalTouchRetroArtwork.beigeDim(at: center, in: bounds.size, dark: dark)
+        }
+        renderBeigeCaps {
+            backdrop.layoutIfNeeded()
+            (controls + rows.flatMap { $0 }).forEach { $0.layoutIfNeeded() }
+            (drawerButtons + allToolbarRowButtons).forEach { $0.layoutIfNeeded() }
+        }
+    }
+
+    /// Beige Box surfaces that `update` leaves without an image share one trip to the GPU.
+    private func renderBeigeCaps(_ update: () -> Void) {
+        guard TerminalTouchRetroArtwork.beigeBatch(update) else { return }
+        allKeycaps.forEach { $0.updateColor() }
+        retroBackdrop?.setNeedsLayout()
     }
 
     /// Glass, ours or UIKit's, is behind the keys: an effect keeps it visible.
@@ -2081,6 +2144,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             } ?? Model.frames(keys: row.map(\.key), width: width, y: y, height: rowHeight, inset: inset)
             for (cap, rect) in zip(row, frames) { cap.frame = rect.offsetBy(dx: leading, dy: 0) }
             y += rowHeight
+        }
+        if preview.isHidden, let key = rows.first?.first(where: \.key.isText) {
+            // Draws the preview's artwork now instead of on the first press.
+            preview.bounds.size = Model.previewSize(key: key.frame.size)
         }
         if isFloating {
             // Left of the handle and level with it, where Apple's globe sits.
@@ -2918,8 +2985,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             || traitCollection.userInterfaceIdiom == .pad
         guard !isToolbarOnly, showsPreview, characterPreviewEnabled, case .text(let text) = cap.key.action, text != " ", !UIAccessibility.isVoiceOverRunning else { return }
         let shifted = (modifiers ?? modifierState.rawValue) & Model.Modifier.shift.rawValue != 0
+        let size = Model.previewSize(key: cap.frame.size)
+        preview.frame = CGRect(origin: CGPoint(x: min(max(2, cap.frame.midX - size.width / 2), bounds.width - size.width - 2),
+                                               y: max(0, cap.frame.minY + 6 - size.height)), size: size)
+        // The legend scales with the frame, so it comes second.
         preview.text = shifted ? layout.shifted(text) : text
-        preview.frame = CGRect(x: min(max(2, cap.frame.midX - 26), bounds.width - 54), y: max(0, cap.frame.minY - 49), width: 52, height: 55)
+        // Artwork that could not draw in the background gets another try.
+        preview.setNeedsLayout()
         preview.isHidden = false
         bringSubviewToFront(preview)
     }

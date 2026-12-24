@@ -49,8 +49,10 @@ enum TerminalTouchRetroArtwork {
         /// Reduce Transparency: Neon Grid's glass turns opaque.
         let solid: Bool
         let selected: Bool
+        /// Neon Grid's brightness setting; 1 for every other style.
+        let brightness: Double
         var key: String {
-            "\(design.rawValue)/\(face.cacheKey)/\(ink.cacheKey)/\(accent.cacheKey)/\(detail.cacheKey)/\(dark)/\(highContrast)/\(solid)/\(selected)"
+            "\(design.rawValue)/\(face.cacheKey)/\(ink.cacheKey)/\(accent.cacheKey)/\(detail.cacheKey)/\(dark)/\(highContrast)/\(solid)/\(selected)/\(brightness)"
         }
 
         init(design: Design, palette: TerminalTouchKeyboardPalette?, traits: UITraitCollection,
@@ -62,6 +64,7 @@ enum TerminalTouchRetroArtwork {
             var face: RGB, preferred: RGB
             let accent: RGB
             var detail: RGB?
+            let brightness = design == .neonGrid ? Neon.brightness : 1
             switch design {
             case .phosphor:
                 // CRT glass stays dark in every theme; only its tint follows the theme.
@@ -70,18 +73,14 @@ enum TerminalTouchRetroArtwork {
                 face = selected ? accent : (pressed ? glass.mix(accent, 0.16) : glass)
                 preferred = selected ? glass : accent
             case .beigeBox:
+                // Pearl keys, pebble gray around them; a dark theme turns the room lights down.
                 accent = RGB(0.36, 0.34, 0.31)
-                let beige = RGB(0.87, 0.84, 0.76)
-                if dark {
-                    // Dimmed so the alphas don't glare against a dark terminal.
-                    let plastic = utility ? RGB(0.34, 0.33, 0.31) : beige.mix(.black, 0.28)
-                    face = selected ? RGB(0.93, 0.91, 0.85) : plastic.mix(theme.base, 0.15)
-                } else {
-                    let plastic = utility ? RGB(0.50, 0.49, 0.46) : beige
-                    face = selected ? RGB(0.24, 0.23, 0.22) : plastic.mix(theme.base, 0.1)
-                }
-                if pressed { face = face.mix(.black, 0.06) }
-                preferred = face.luminance < 0.3 ? RGB(0.93, 0.91, 0.85) : RGB(0.15, 0.14, 0.13)
+                detail = TerminalTouchRetroArtwork.beigeGlow(theme)
+                let plastic = dark ? (utility ? RGB(0.33, 0.312, 0.28) : RGB(0.735, 0.69, 0.605))
+                    : (utility ? RGB(0.655, 0.64, 0.60) : RGB(0.905, 0.88, 0.805))
+                // A held modifier is a lamp key, lit from inside.
+                face = selected ? RGB(1.0, 0.74, 0.30) : plastic.mix(theme.base, 0.06)
+                preferred = face.luminance < 0.2 ? RGB(0.90, 0.88, 0.82) : RGB(0.13, 0.12, 0.11)
             case .neonGrid:
                 let tone: Neon.Tone = primary ? .primary : (utility ? .utility : .letter)
                 let tube = Neon.tube(tone, dark: dark)
@@ -89,11 +88,11 @@ enum TerminalTouchRetroArtwork {
                 detail = tube.bottom
                 let glass = Neon.glass(theme)
                 // A held modifier lights up whole, in the bright tube color on either theme.
-                let lit = Neon.tube(tone, dark: true).top
+                let lit = Neon.tube(tone, dark: true).top.mix(.black, 0.4 * (1 - brightness))
                 face = selected ? lit : (pressed ? glass.mix(accent, dark ? 0.24 : 0.16) : glass)
                 // Legends lean toward their tube's color: warm on pink keys, cool on cyan ones.
                 preferred = selected ? (dark ? RGB(0.07, 0.02, 0.14) : .white)
-                    : (dark ? RGB(1, 1, 1).mix(accent, 0.07) : glass.mix(.black, 0.9).mix(tube.bottom, 0.35))
+                    : (dark ? RGB(1, 1, 1).mix(accent, 0.07).mix(.black, 0.25 * (1 - brightness)) : glass.mix(.black, 0.9).mix(tube.bottom, 0.35))
             case .circuitBoard:
                 let board = Board(theme)
                 accent = board.silk
@@ -111,6 +110,7 @@ enum TerminalTouchRetroArtwork {
             self.highContrast = highContrast
             solid = UIAccessibility.isReduceTransparencyEnabled
             self.selected = selected
+            self.brightness = brightness
         }
     }
 
@@ -129,6 +129,14 @@ enum TerminalTouchRetroArtwork {
             case .utility: (cyan(dark: dark), dark ? RGB(0.26, 0.50, 1.0) : RGB(0.16, 0.34, 0.90))
             case .primary: dark ? (RGB(1.0, 0.76, 0.30), RGB(1.0, 0.26, 0.58)) : (RGB(0.94, 0.48, 0.08), RGB(0.88, 0.12, 0.50))
             }
+        }
+
+        static var brightness: Double {
+            TerminalTouchKeyboardModel.neonBrightness(SettingsStore.shared.value(Settings.Keyboard.touchNeonBrightness))
+        }
+        /// Linear light at a brightness setting. A pale sky only dims a little, or it turns to mud.
+        static func gain(_ brightness: Double, dark: Bool) -> Float {
+            Float(dark ? pow(brightness, 1.6) : 0.5 + 0.5 * brightness)
         }
 
         /// Smoked glass on dark themes, frosted on light ones.
@@ -187,44 +195,58 @@ enum TerminalTouchRetroArtwork {
         }
     }
 
-    /// The Beige Box cap face sits above its skirt; legends follow the face.
-    static func legendOffset(role: Role, design: Design, pressed: Bool) -> CGFloat {
-        design == .beigeBox && role != .preview ? -(skirtDepth(role: role, pressed: pressed) / 2) : 0
+    /// The Beige Box cap's face sits above the middle of its skirt; legends follow the face.
+    static func legendOffset(size: CGSize, role: Role, design: Design) -> CGFloat {
+        design == .beigeBox ? -BeigeShape(size: size, role: role).lift : 0
     }
-    private static func skirtDepth(role: Role, pressed: Bool) -> CGFloat {
-        pressed ? 1.2 : (role == .toolbar ? 2 : 3.5)
-    }
-
-    private static let cache: NSCache<NSString, UIImage> = {
+    static let cache: NSCache<NSString, UIImage> = {
         let value = NSCache<NSString, UIImage>()
         value.countLimit = 200
         value.totalCostLimit = 16 * 1024 * 1024
         return value
     }()
 
-    static func image(_ key: String, size: CGSize, scale: CGFloat, draw: (CGContext) -> Void) -> UIImage? {
+    /// Drawn in sRGB, or in `space` when a style wants more color than that.
+    static func image(_ key: String, size: CGSize, scale: CGFloat, space: CGColorSpace? = nil, draw: (CGContext) -> Void) -> UIImage? {
         guard size.width.isFinite, size.height.isFinite, scale.isFinite, scale > 0,
               size.width > 1, size.height > 1, size.width * scale <= 8192, size.height * scale <= 8192,
               size.width * size.height * scale * scale <= 4_194_304 else { return nil }
         let cacheKey = "\(key)/\(size.width)/\(size.height)/\(scale)" as NSString
         if let existing = cache.object(forKey: cacheKey) { return existing }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        format.opaque = false
-        format.preferredRange = .standard
-        let result = UIGraphicsImageRenderer(size: size, format: format).image { draw($0.cgContext) }
+        let result: UIImage
+        if let space {
+            let width = Int((size.width * scale).rounded()), height = Int((size.height * scale).rounded())
+            guard let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+            else { return nil }
+            c.translateBy(x: 0, y: CGFloat(height)); c.scaleBy(x: scale, y: -scale)
+            draw(c)
+            guard let image = c.makeImage() else { return nil }
+            result = UIImage(cgImage: image, scale: scale, orientation: .up)
+        } else {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            format.opaque = false
+            format.preferredRange = .standard
+            result = UIGraphicsImageRenderer(size: size, format: format).image { draw($0.cgContext) }
+        }
         cache.setObject(result, forKey: cacheKey, cost: result.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)
         return result
     }
 
     // MARK: - Keycaps
 
-    static func cap(size: CGSize, scale: CGFloat, material: Material, role: Role, pressed: Bool) -> UIImage? {
+    static func cap(size: CGSize, scale: CGFloat, material: Material, role: Role, pressed: Bool,
+                    pose: BeigePose = BeigePose()) -> UIImage? {
         guard size.width.isFinite, size.height.isFinite, size.width > 6, size.height > 6,
               scale.isFinite, scale > 0 else { return nil }
         let size = CGSize(width: ceil(size.width * scale) / scale, height: ceil(size.height * scale) / scale)
+        if material.design == .beigeBox, !material.highContrast {
+            return beigeImage(beigeCapJob(size: size, scale: scale, material: material, role: role, pose: pose))
+        }
         let imageSize = CGSize(width: size.width + padding * 2, height: size.height + padding * 2)
-        return image("retro-cap/\(material.key)/\(role.rawValue)/\(pressed)", size: imageSize, scale: scale) { c in
+        return image("retro-cap/\(material.key)/\(role.rawValue)/\(pressed)", size: imageSize, scale: scale,
+                     space: material.design == .neonGrid ? neonSpace : nil) { c in
             let rect = CGRect(origin: CGPoint(x: padding, y: padding), size: size)
             let r = radius(size: size, role: role, design: material.design)
             switch material.design {
@@ -257,32 +279,16 @@ enum TerminalTouchRetroArtwork {
                      width: material.highContrast ? 1.5 : 1)
     }
 
+    /// High Contrast's flat, outlined cap; the lit one is `beigeCapJob`.
     private static func beigeCap(_ c: CGContext, rect: CGRect, radius: CGFloat, material: Material, role: Role, pressed: Bool) {
-        let depth = role == .preview ? 0 : skirtDepth(role: role, pressed: pressed)
+        let shape = BeigeShape(size: rect.size, role: role)
         let skirt = UIBezierPath(roundedRect: rect, cornerRadius: radius)
-        c.saveGState()
-        c.setShadow(offset: CGSize(width: 0, height: 1), blur: pressed ? 0.8 : 1.6,
-                    color: UIColor.black.withAlphaComponent(0.35).cgColor)
-        material.face.mix(.black, 0.26).ui.setFill(); skirt.fill()
-        c.restoreGState()
-        c.saveGState(); skirt.addClip()
-        vertical(c, colors: [material.face.mix(.black, 0.12).ui, material.face.mix(.black, 0.32).ui], rect: rect)
-        c.restoreGState()
-        // A narrower top face over a flared skirt reads as a tall cylindrical cap.
-        let side: CGFloat = role == .toolbar ? 1.5 : 2.5
-        let top = CGRect(x: rect.minX + side, y: rect.minY + 1, width: rect.width - side * 2,
-                         height: max(1, rect.height - 1 - depth - side))
-        let face = UIBezierPath(roundedRect: top, cornerRadius: max(1, radius - 1))
-        c.saveGState(); face.addClip()
-        let minimum = material.highContrast ? 7.0 : 4.5
-        vertical(c, colors: [material.face.lit(toward: .white, amount: 0.05, ink: material.ink, minimum: minimum).ui,
-                             material.face.ui,
-                             material.face.lit(toward: .black, amount: 0.05, ink: material.ink, minimum: minimum).ui], rect: top)
-        c.restoreGState()
-        Brass.line(c, from: CGPoint(x: top.minX + radius, y: top.minY + 0.5), to: CGPoint(x: top.maxX - radius, y: top.minY + 0.5),
-                   color: UIColor.white.withAlphaComponent(0.45), width: 0.6)
-        Brass.stroke(c, path: skirt, color: material.highContrast ? material.ink.ui : UIColor.black.withAlphaComponent(0.4),
-                     width: material.highContrast ? 1 : 0.5)
+        material.face.mix(.black, 0.3).ui.setFill(); skirt.fill()
+        let depth = pressed ? shape.front - shape.travel : shape.front
+        let top = CGRect(x: rect.minX + shape.side, y: rect.minY + shape.back, width: rect.width - shape.side * 2,
+                         height: max(1, rect.height - shape.back - depth))
+        material.face.ui.setFill(); UIBezierPath(roundedRect: top, cornerRadius: radius).fill()
+        Brass.stroke(c, path: UIBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: radius), color: material.ink.ui, width: 1)
     }
 
     private static func circuitCap(_ c: CGContext, rect: CGRect, radius: CGFloat, material: Material, role: Role, pressed: Bool) {
@@ -344,8 +350,11 @@ enum TerminalTouchRetroArtwork {
 
     // MARK: - Beds
 
-    static func bed(size: CGSize, scale: CGFloat, design: Design, accent: RGB, rows: [CGRect], theme: Theme,
+    static func bed(size: CGSize, scale: CGFloat, design: Design, accent: RGB, rows: [CGRect], wells: [CGRect] = [], theme: Theme,
                     solid: Bool, highContrast: Bool) -> UIImage? {
+        if design == .beigeBox, !highContrast {
+            return beigeImage(beigeCaseJob(size: size, scale: scale, top: rows.first?.minY ?? 0, wells: wells, theme: theme))
+        }
         let geometry = rows.map { "\($0.minX),\($0.minY),\($0.width),\($0.height)" }.joined(separator: ";")
         let key = "retro-bed/\(design.rawValue)/\(accent.cacheKey)/\(geometry)/\(theme.cacheKey)/\(solid)/\(highContrast)"
         let dark = theme.dark
@@ -368,26 +377,11 @@ enum TerminalTouchRetroArtwork {
                 radial(c, center: CGPoint(x: bounds.midX, y: bounds.midY), radius: max(size.width, size.height) * 0.75,
                        colors: [UIColor.clear, UIColor.black.withAlphaComponent(0.45)])
             case .beigeBox:
-                let shell = dark ? theme.base.mix(RGB(0.30, 0.29, 0.27), 0.6) : theme.base.mix(RGB(0.80, 0.78, 0.71), 0.7)
-                Brass.fill(c, rect: bounds, radius: 0, color: shell.ui.withAlphaComponent(alpha))
-                guard !highContrast else { return }
-                // Deterministic speckle for textured plastic, identical on every render.
-                var seed: UInt32 = 0x9E37_79B9
-                for _ in 0..<Int(min(2400, size.width * size.height / 60)) {
-                    seed = seed &* 1_664_525 &+ 1_013_904_223
-                    let x = CGFloat(seed >> 16 & 0xFFFF) / 65535 * size.width
-                    seed = seed &* 1_664_525 &+ 1_013_904_223
-                    let y = CGFloat(seed >> 16 & 0xFFFF) / 65535 * size.height
-                    let light = seed & 1 == 0
-                    Brass.fill(c, rect: CGRect(x: x, y: y, width: 0.8, height: 0.8), radius: 0,
-                               color: (light ? UIColor.white : UIColor.black).withAlphaComponent(0.05))
-                }
-                for band in rows.dropFirst() {
-                    Brass.line(c, from: CGPoint(x: band.minX, y: band.minY + 0.5), to: CGPoint(x: band.maxX, y: band.minY + 0.5),
-                               color: UIColor.black.withAlphaComponent(0.08), width: 1)
-                }
+                Brass.fill(c, rect: bounds, radius: 0, color: beigeShell(theme).ui)
             case .neonGrid:
-                neonBed(c, size: size, scale: scale, rows: rows, theme: theme, alpha: alpha, highContrast: highContrast)
+                // The world itself is a NeonGridScene; this is the bare floor for when it can't be shown.
+                Brass.fill(c, rect: bounds, radius: 0, color: theme.base.mix(dark ? RGB(0.03, 0.014, 0.075) : RGB(0.965, 0.94, 1.0),
+                                                                             dark ? 0.8 : 0.72).ui.withAlphaComponent(alpha))
             case .circuitBoard:
                 let board = Board(theme)
                 Brass.fill(c, rect: bounds, radius: 0, color: board.mask.ui.withAlphaComponent(alpha))
@@ -395,11 +389,6 @@ enum TerminalTouchRetroArtwork {
                 circuitTraces(c, size: size, rows: rows, board: board)
             }
         }
-    }
-
-    static func neonHorizon(rows: [CGRect], height: CGFloat) -> CGFloat {
-        guard let toolbar = rows.first else { return height * 0.3 }
-        return rows.count > 1 ? toolbar.maxY : max(1, toolbar.maxY * 0.8)
     }
 
     /// Copper under the mask: differential-pair buses along each row gap, with
