@@ -66,6 +66,33 @@ nonisolated final class RexPendingResponse: @unchecked Sendable {
 
 nonisolated struct RexEmptyPayload: Codable, Sendable {}
 
+/// Only client.key's key enum matters. Other methods may have unrelated
+/// schema shapes, including enums whose members are not strings.
+private nonisolated struct RexWheelCatalog: Decodable, Sendable {
+    private struct Method: Decodable, Sendable {
+        private enum Field: String, CodingKey { case name, inputSchema, properties, key, `enum` }
+        let wheelKeys: Set<String>?
+
+        init(from decoder: Decoder) throws {
+            let method = try decoder.container(keyedBy: Field.self)
+            guard try method.decode(String.self, forKey: .name) == "client.key" else {
+                wheelKeys = nil
+                return
+            }
+            var schema = try method.nestedContainer(keyedBy: Field.self, forKey: .inputSchema)
+            // input_schema.properties.key.properties.key.enum
+            for _ in 0..<2 {
+                let properties = try schema.nestedContainer(keyedBy: Field.self, forKey: .properties)
+                schema = try properties.nestedContainer(keyedBy: Field.self, forKey: .key)
+            }
+            wheelKeys = try RexKeymap.wheelKeys.intersection(schema.decode([String].self, forKey: .enum))
+        }
+    }
+
+    private let methods: [Method]
+    var wheelKeys: Set<String> { methods.first { $0.wheelKeys != nil }?.wheelKeys ?? [] }
+}
+
 nonisolated final class RexControlChannel: @unchecked Sendable {
     private struct State {
         var nextID = 1
@@ -81,45 +108,50 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
     let welcome: RexWelcome
     /// Chosen anew on every connection, including a resumed client.
     var revision: Int { welcome.apiRevision ?? 0 }
-    private var reader: Task<Void, Never>?
-    private var keepalive: Task<Void, Never>?
-    private let onClose: @Sendable (Error) -> Void
-    /// A peer silent this long is gone. Nil leaves that to the transport.
-    private let silenceLimit: TimeInterval?
 
-    private static let pingInterval: Duration = .seconds(45)
+    /// A keymap can contain physical names unknown to client.key. Discover
+    /// support once on this connection, even when resuming the same client.
+    @MainActor private(set) var supportedWheelKeys: Set<String>?
+
+    @MainActor func discoverWheelKeys() async {
+        guard supportedWheelKeys == nil else { return }
+        // While discovery is pending or if it fails, keep normal scrolling.
+        supportedWheelKeys = []
+        if let reply = try? await request("help.all", RexEmptyPayload(), as: RexWheelCatalog.self) {
+            supportedWheelKeys = reply.value.wheelKeys
+        }
+    }
+
+    private var reader: Task<Void, Never>?
+    private var pinger: RexPinger?
+    private let onClose: @Sendable (Error) -> Void
 
     private init(
         socket: any RexSocket,
         welcome: RexWelcome,
-        silenceLimit: TimeInterval?,
         onClose: @escaping @Sendable (Error) -> Void
     ) {
         self.socket = socket
         self.welcome = welcome
-        self.silenceLimit = silenceLimit
         self.onClose = onClose
         (events, eventContinuation) = AsyncStream<(seq: Int, event: RexEvent)>.makeStream()
     }
 
-    /// Sends the hello on a fresh socket and waits for the welcome.
+    /// Sends the hello on a fresh socket and waits for the welcome. A peer
+    /// that then leaves a ping unanswered for `silenceLimit` is gone; nil
+    /// leaves that to whoever watches the transport.
     static func open(
         socket: any RexSocket,
         hello: RexHello,
-        silenceLimit: TimeInterval? = 110,
+        timeout: TimeInterval? = 30,
+        pingInterval: TimeInterval = 25,
+        silenceLimit: TimeInterval? = 60,
         onClose: @escaping @Sendable (Error) -> Void
     ) async throws -> RexControlChannel {
         let welcome: RexWelcome
         do {
             socket.send(text: try hello.encoded())
-            // A replaced attempt must not keep waiting: a blocked read ends
-            // only when its socket does.
-            let first = try await withTaskCancellationHandler {
-                try await socket.receive()
-            } onCancel: {
-                socket.abort()
-            }
-            guard case .text(let data) = first,
+            guard case .text(let data) = try await socket.receiveReply(within: timeout),
                   case .welcome(let value) = try RexInbound.parse(data) else {
                 throw RexError.malformed("the first message was not a welcome")
             }
@@ -139,38 +171,51 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
             }
             throw error
         }
-        let channel = RexControlChannel(socket: socket, welcome: welcome, silenceLimit: silenceLimit, onClose: onClose)
-        channel.start()
+        let channel = RexControlChannel(socket: socket, welcome: welcome, onClose: onClose)
+        channel.start(pingInterval: pingInterval, silenceLimit: silenceLimit)
         return channel
     }
 
-    private func start() {
+    private func start(pingInterval: TimeInterval, silenceLimit: TimeInterval?) {
+        // Before the reader, which stops it as soon as the connection ends.
+        pinger = RexPinger(socket: socket, every: pingInterval, limit: silenceLimit) { [weak self, socket] in
+            socket.abort()
+            self?.finish(RexWebSocketError.closed(code: 1006, reason: "keepalive timeout"))
+        }
         reader = Task.detached { [weak self, socket] in
             var failure: Error = RexError.closed
             do {
                 while true {
                     guard case .text(let data) = try await socket.receive() else { continue }
                     guard let self else { return }
-                    self.handle(try RexInbound.parse(data))
+                    do {
+                        self.handle(try RexInbound.parse(data))
+                    } catch {
+                        // Nobody reads any more. A socket whose read failed
+                        // closes by itself, after any close frame.
+                        socket.abort()
+                        throw error
+                    }
                 }
             } catch {
                 failure = error
             }
             self?.finish(failure)
         }
-        keepalive = Task.detached { [weak self, socket, silenceLimit] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: Self.pingInterval)
-                guard !Task.isCancelled else { return }
-                if let silenceLimit, socket.secondsSinceInbound > silenceLimit {
-                    socket.abort()
-                    self?.finish(RexWebSocketError.closed(code: 1006, reason: "keepalive timeout"))
-                    return
-                }
-                socket.sendPing()
-            }
-        }
     }
+
+    // MARK: - Signs of life
+
+    /// When the ping now waiting for its answer was sent. The server's
+    /// socket answers it, so unlike a request it never waits for a person
+    /// or a slow method.
+    var waitingSince: ContinuousClock.Instant? { pinger?.waitingSince }
+    /// When the connection last brought anything.
+    var lastHeard: ContinuousClock.Instant? { socket.quietSince }
+    /// What the last answered ping took, in seconds.
+    var roundTrip: TimeInterval? { pinger?.roundTrip }
+    /// Asks for a sign of life now.
+    func probe() { pinger?.ask() }
 
     private func handle(_ inbound: RexInbound) {
         switch inbound {
@@ -195,7 +240,7 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
             return Array(state.pending.values)
         }
         guard let pending else { return }
-        keepalive?.cancel()
+        pinger?.stop()
         for response in pending { response.fulfill(.failure(RexError.closed)) }
         eventContinuation.finish()
         onClose(error)
@@ -229,6 +274,7 @@ nonisolated final class RexControlChannel: @unchecked Sendable {
             return response
         }
         socket.send(text: message)
+        pinger?.askIfDue()
         return response
     }
 

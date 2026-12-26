@@ -39,7 +39,23 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     /// When the connection last delivered anything, on any channel.
     private let receiveClock = ReceiveClock()
     /// Last measured round trip in seconds, if health monitoring is on.
-    private var roundTrip: TimeInterval?
+    private(set) var roundTrip: TimeInterval?
+    /// Drops a connection attempt whose server goes silent. Set for
+    /// reconnects of a multiplexer's gateway, whose panes wait for it; the
+    /// login budget alone would let one hang for minutes.
+    var limitsHandshakeSilence = false
+    private static let handshakeSilence: Duration = .seconds(15)
+    /// Once a login is under way the silence may be a security key waiting
+    /// for a touch.
+    private static let loginSilence: Duration = .seconds(60)
+    private var handshake: SSHHandshakeProgress?
+    /// Questions now waiting for the user.
+    private var openPrompts = 0
+    // Citadel exposes bidirectional exec, but its shell writer can only
+    // close the entire session. Retain the transport for a plain shell request.
+    private var shellTransport: Channel?
+    private var needsShellChannel: Bool { config.shellOptions.noTTY && config.effectiveExecCommand == nil }
+    private var execInput: Channel?
     private var stdinWriter: TTYStdinWriter? {
         didSet { directInput.setWriter(stdinWriter) }
     }
@@ -186,6 +202,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     var onBell: (() -> Void)?
     var onSessionEnd: (() -> Void)?
     var onReady: (() -> Void)?
+    var onClientDiagnostic: ((String) -> Void)?
 
     /// A target can reject authentication after every jump succeeded.
     /// Track the hop being dialed until we start the target handshake.
@@ -238,8 +255,8 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     /// Flag to track if stop() was called by user action (vs unexpected disconnect)
     private var userInitiatedStop: Bool = false
 
-    /// Flag to track if we received an exit status from the shell (indicates normal exit vs network failure)
-    private var receivedExitStatus: Bool = false
+    /// A missing status distinguishes transport failure from a remote command exit.
+    private(set) var remoteExitStatus: Int32?
 
     /// The PTY channel that owns stdin and output. An adopted replacement
     /// takes over its own generation, so an older channel cannot end the session.
@@ -354,7 +371,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         guard !isRunning else { return }
 
         // Reset flags for new session
-        receivedExitStatus = false
+        remoteExitStatus = nil
         userInitiatedStop = false
         didFireSessionEnd = false
         directInput.resetEscapeFilter()
@@ -471,8 +488,22 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
 
             isRunning = true
 
-            // Start PTY session
-            startPTYSession()
+            if config.shellOptions.noSession {
+                // -N keeps just the transport and forwards alive, without
+                // requesting a session channel or starting a remote shell.
+                finalClient.onDisconnect { [weak self] in
+                    Task { @MainActor [weak self] in self?.stop() }
+                }
+                if let manager = startConnectionServices() {
+                    try await manager.waitForActiveForward()
+                }
+                try Task.checkCancellation()
+                guard isRunning, finalClient.isConnected else { stop(); return }
+                transition(to: .running)
+                onReady?()
+            } else {
+                startPTYSession()
+            }
 
         } catch is CancellationError {
             // Bootstrap was cancelled. Three paths reach here:
@@ -607,26 +638,15 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 throw CancellationError()
             }
             try? await jumpChannel.pipeline.addHandler(receiveClock.makeHandler(), position: .first)
-            var jumpSettings = SSHClientSettings(
-                host: jumpConnectHost,
-                port: jumpConfig.port,
-                authenticationMethod: { jumpAuth.method },
-                hostKeyValidator: jumpHostKeyValidator
-            )
-            jumpSettings.algorithms = .all
-            // Generous fixed budget — must cover human OTP / host-key entry.
-            // The per-attempt `timeout` bounds only TCP connect (above).
-            jumpSettings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
-            jumpSettings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: jumpConfig.host)
-            jumpSettings.onUserAuthBanner = { [authBannerBuffer = self.authBannerBuffer, jumpHost = jumpConfig.host] message, _ in
-                authBannerBuffer.append(message, source: jumpHost)
-            }
+            let jumpSettings = loginSettings(
+                for: jumpConfig.host, dialing: jumpConnectHost, port: jumpConfig.port,
+                auth: jumpAuth, hostKeyValidator: jumpHostKeyValidator, bannerSource: jumpConfig.host)
             let jumpChannelBox = CancellationChannelBox(jumpChannel)
             let jumpClientConnection: SSHClient
             do {
-                jumpClientConnection = try await withTaskCancellationHandler {
+                jumpClientConnection = try await logIn {
                     try await jumpAuth.connect(on: jumpChannel, settings: jumpSettings)
-                } onCancel: {
+                } abandon: {
                     _ = jumpChannelBox.channel.close()
                 }
             } catch {
@@ -688,19 +708,9 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 label: "[Target]"
             )
 
-            var targetSettings = SSHClientSettings(
-                host: config.host,
-                port: config.port,
-                authenticationMethod: { targetAuth.method },
-                hostKeyValidator: targetHostKeyValidator
-            )
-            targetSettings.algorithms = .all
-            // See jump branch: human-inclusive login budget, not the TCP cap.
-            targetSettings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
-            targetSettings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: config.host)
-            targetSettings.onUserAuthBanner = { [authBannerBuffer = self.authBannerBuffer] message, _ in
-                authBannerBuffer.append(message)
-            }
+            let targetSettings = loginSettings(
+                for: config.host, dialing: config.host, port: config.port,
+                auth: targetAuth, hostKeyValidator: targetHostKeyValidator)
 
             try Task.checkCancellation()
             // Citadel's `jump(to:)` creates a DirectTCPIP child channel on the
@@ -712,9 +722,30 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             // in-flight DirectTCPIP child — failing the inner await fast.
             let jumpClientBox = CancellationSSHClientBox(jumpClientConnection)
             do {
-                finalClient = try await withTaskCancellationHandler {
-                    try await targetAuth.jump(from: lastHop, settings: targetSettings)
-                } onCancel: {
+                finalClient = try await logIn {
+                    guard self.needsShellChannel else {
+                        return try await targetAuth.jump(from: lastHop, settings: targetSettings)
+                    }
+                    // Keep the final hop's channel for the shell request. Pause
+                    // reads until connect(on:) has installed its SSH handlers.
+                    guard (1...65535).contains(targetSettings.port) else { throw CitadelError.invalidPort }
+                    let channel = try await lastHop.createDirectTCPIPChannel(using: .init(
+                        targetHost: targetSettings.host, targetPort: targetSettings.port,
+                        originatorAddress: try SocketAddress(ipAddress: "::1", port: 0)
+                    )) { channel in
+                        channel.setOption(ChannelOptions.autoRead, value: false).flatMap {
+                            channel.pipeline.addHandler(JumpHandshakeRead())
+                        }
+                    }
+                    do {
+                        let target = try await targetAuth.connect(on: channel, settings: targetSettings)
+                        self.shellTransport = channel
+                        return target
+                    } catch {
+                        channel.close(promise: nil)
+                        throw error
+                    }
+                } abandon: {
                     Task { try? await jumpClientBox.client.close() }
                 }
             } catch {
@@ -762,7 +793,8 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 buildingAuth: { try await self.buildAuthMethod(for: self.config) },
                 prepareAuthFirst: SSHConnectionHelper.shouldPrepareAuthBeforeDialing(for: config),
                 dial: {
-                    let connectHost = await self.resolveDirectConnectHost()
+                    let connectHost = try await SSHConnectionHelper.resolveDirectConnectHost(for: self.config)
+                    if connectHost != self.config.host { self.resolvedIPAddress = connectHost }
                     try Task.checkCancellation()
                     let channel = try await MPTCPBootstrap.connectPlainChannel(
                         host: connectHost,
@@ -781,24 +813,14 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 throw CancellationError()
             }
             try? await directChannel.pipeline.addHandler(receiveClock.makeHandler(), position: .first)
-            var settings = SSHClientSettings(
-                host: connectHost,
-                port: config.port,
-                authenticationMethod: { auth.method },
-                hostKeyValidator: hostKeyValidator
-            )
-            settings.algorithms = .all
-            // See jump branch: human-inclusive login budget, not the TCP cap.
-            settings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
-            settings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: config.host)
-            settings.onUserAuthBanner = { [authBannerBuffer = self.authBannerBuffer] message, _ in
-                authBannerBuffer.append(message)
-            }
+            let settings = loginSettings(
+                for: config.host, dialing: connectHost, port: config.port,
+                auth: auth, hostKeyValidator: hostKeyValidator)
             let directChannelBox = CancellationChannelBox(directChannel)
             do {
-                finalClient = try await withTaskCancellationHandler {
+                finalClient = try await logIn {
                     try await auth.connect(on: directChannel, settings: settings)
-                } onCancel: {
+                } abandon: {
                     _ = directChannelBox.channel.close()
                 }
             } catch {
@@ -819,6 +841,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                 throw CancellationError()
             }
 
+            if needsShellChannel { shellTransport = directChannel }
             // Signal authenticating state
             transition(to: .authenticating(host: config.host, isJumpHost: false))
         }
@@ -861,11 +884,50 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         fireSessionEnd()
     }
 
+    /// Without a remote line discipline, Enter must send LF and Ctrl-D
+    /// must deliver EOF. Preserve pasted CRLF as a single line break.
+    nonisolated static func nonPTYInput(_ data: Data) -> (bytes: Data, eof: Bool) {
+        var bytes = Data()
+        var previous: UInt8?
+        for byte in data {
+            if byte == 4 { return (bytes, true) }
+            if byte != 10 || previous != 13 { bytes.append(byte == 13 ? 10 : byte) }
+            previous = byte
+        }
+        return (bytes, false)
+    }
+
+    var usesPTY: Bool {
+        let options = config.shellOptions
+        return !options.noSession && !options.noTTY && !options.nullStdin
+    }
+
     func sendInput(_ data: Data) {
+        if !usesPTY {
+            let options = config.shellOptions
+            if data.contains(0x03) {
+                remoteExitStatus = 130
+                stop()
+                return
+            }
+            guard !options.noSession, !options.nullStdin, let execInput else { return }
+            let input = Self.nonPTYInput(data)
+            if !input.bytes.isEmpty {
+                execInput.writeAndFlush(SSHChannelData(type: .channel, data: .byteBuffer(ByteBuffer(bytes: input.bytes))), promise: nil)
+            }
+            if input.eof {
+                execInput.close(mode: .output, promise: nil)
+                self.execInput = nil
+            }
+            return
+        }
         directInput.send(data, fromMainActor: true, receiptSentBefore: nil)
     }
 
-    nonisolated func sendResponseInput(_ data: Data, receiptSentBefore: UInt64?) {
+    func sendResponseInput(_ data: Data, receiptSentBefore: UInt64?) {
+        // Ghostty encodes Enter and other special keys through the response
+        // pipe. They must follow the same non-PTY rules as text input.
+        guard usesPTY else { sendInput(data); return }
         directInput.send(data, fromMainActor: false, receiptSentBefore: receiptSentBefore)
     }
 
@@ -936,7 +998,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     func setSize(_ size: TerminalPTY.TerminalSize) throws {
         pty.windowSize = size
 
-        guard stdinWriter != nil else { return }
+        guard usesPTY, stdinWriter != nil else { return }
 
         // Window-change goes out of band relative to the stdin stream
         // (matches SSHSession); resize/input relative order was never
@@ -1023,6 +1085,90 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         }
     }
 
+    // MARK: - Signs of life
+
+    /// When the connection last delivered anything, on any channel.
+    var lastReceived: ContinuousClock.Instant? { receiveClock.last }
+    /// Logged in, and not known to be lost.
+    var isEstablished: Bool { client != nil && isRunning }
+
+    /// Asks the server for any answer at all. Never called back if the
+    /// connection ends first.
+    func askForSignOfLife(answered: @escaping @MainActor () -> Void) {
+        client?.keepaliveReply().whenSuccess { Task { @MainActor in answered() } }
+    }
+
+    /// Whether an attempt to connect may be waiting for the user rather than
+    /// for the network, so that nothing should cut it short.
+    var mayAwaitUser: Bool {
+        openPrompts > 0 || handshake.map { $0.stage != .greeting } == true
+    }
+
+    /// The settings for the login to one hop, whose progress `handshake`
+    /// follows from here on. `dialing` is `host` or an address it resolved to.
+    private func loginSettings(
+        for host: String, dialing address: String, port: Int, auth: SSHAuthAttempt,
+        hostKeyValidator: SSHHostKeyValidator, bannerSource: String? = nil
+    ) -> SSHClientSettings {
+        let progress = SSHHandshakeProgress()
+        handshake = progress
+        var settings = SSHClientSettings(
+            host: address,
+            port: port,
+            authenticationMethod: { progress.observing(auth.method) },
+            hostKeyValidator: hostKeyValidator
+        )
+        settings.algorithms = .all
+        // Generous fixed budget — must cover human OTP / host-key entry.
+        // The per-attempt `timeout` bounds only TCP connect.
+        settings.loginTimeout = SSHTimeoutConfig.citadelLoginTimeout
+        settings.protocolOptions = SSHConnectionHelper.hostCertificateProtocolOptions(forHost: host)
+        settings.onUserAuthBanner = { [authBannerBuffer] message, _ in
+            progress.noteBanner(message)
+            authBannerBuffer.append(message, source: bannerSource)
+        }
+        return settings
+    }
+
+    /// Runs the login `loginSettings` prepared. `abandon` closes what it
+    /// waits on, once the attempt is cancelled or its server goes silent.
+    private func logIn(
+        _ connect: () async throws -> SSHClient, abandon: @escaping @Sendable () -> Void
+    ) async throws -> SSHClient {
+        let watch = watchHandshake(abandon: abandon)
+        defer { watch?.cancel() }
+        return try await withTaskCancellationHandler(operation: connect, onCancel: abandon)
+    }
+
+    private func watchHandshake(abandon: @escaping @Sendable () -> Void) -> Task<Void, Never>? {
+        guard limitsHandshakeSilence, let progress = handshake else { return nil }
+        return Task { [weak self, receiveClock] in
+            var quietSince = ContinuousClock.now
+            while !Task.isCancelled {
+                let slept = ContinuousClock.now
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                let now = ContinuousClock.now
+                let stage = progress.stage
+                // The user is deciding, or the app was suspended.
+                if self.openPrompts > 0 || stage == .choosingCredential || progress.asksForApproval
+                    || slept.duration(to: now) > .seconds(5) { quietSince = now }
+                quietSince = max(quietSince, receiveClock.last ?? quietSince)
+                if quietSince.duration(to: now) > (stage == .greeting ? Self.handshakeSilence : Self.loginSilence) {
+                    Self.logger.warning("Server went silent during the handshake")
+                    abandon()
+                    return
+                }
+            }
+        }
+    }
+
+    private func whilePrompting<T>(_ ask: () async throws -> T) async rethrows -> T {
+        openPrompts += 1
+        defer { openPrompts -= 1 }
+        return try await ask()
+    }
+
     /// Gives up on a connection that looks open but delivers nothing. False if
     /// nothing would dial again (auto-reconnect off).
     @discardableResult
@@ -1071,22 +1217,27 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         // the channel's NIO event loop so live chunks cannot overtake buffered bytes.
         outputState.openInitialReady(writer: outbound, sink: outputSink)
 
-        // Start port forwarding if configured
-        if config.portForwardConfig.hasActiveForwards, let client = client {
-            let manager = PortForwardManager(client: client, config: config.portForwardConfig)
-            manager.onForwardError = { forward, error in
-                Self.logger.error("Port forward \(forward.displayString) failed: \(error.localizedDescription)")
-            }
-            portForwardManager = manager
+        startConnectionServices()
+    }
 
-            // Start forwards in background task (non-blocking)
-            Task {
-                await manager.startAllForwards()
-            }
-        }
-
-        // Start health monitoring
+    @discardableResult
+    private func startConnectionServices() -> PortForwardManager? {
         startHealthMonitoring()
+        guard config.portForwardConfig.hasActiveForwards, let client else { return nil }
+        let manager = PortForwardManager(client: client, config: config.portForwardConfig)
+        manager.onForwardError = { [weak self, weak manager] forward, error in
+            guard let self, let manager, self.portForwardManager === manager else { return }
+            let message = "Port forward \(forward.displayString) failed: \(error.localizedDescription)"
+            Self.logger.error("\(message)")
+            self.onClientDiagnostic?(message)
+        }
+        portForwardManager = manager
+        let allowSharedSOCKS = !config.shellOptions.noSession && onClientDiagnostic == nil
+        Task { [weak self] in
+            guard self?.portForwardManager === manager else { return }
+            await manager.startAllForwards(allowSharedSOCKS: allowSharedSOCKS)
+        }
+        return manager
     }
 
     /// Moves the pane onto a replacement channel that has shown its ready
@@ -1108,7 +1259,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         stdinWriter = outbound
         activeOutputState = outputState
         mainChannelGeneration = generation
-        receivedExitStatus = outputState.receivedExitStatus
+        remoteExitStatus = outputState.exitStatus
         sessionTask = swap.task
         swap.previous?.cancel()
         try? setSize(pty.windowSize)
@@ -1329,7 +1480,7 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
             }
 
             let outputState = DirectChannelOutputState(swapMarker: swap?.readyMarker)
-
+            var channelError: Error?
             do {
                 let terminalSize = self.pty.windowSize
 
@@ -1428,13 +1579,42 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                         // channel completion on MainActor cannot race ahead of an async actor hop
                         // and misclassify a normal exit as an unexpected disconnect.
                         Self.logger.info("Received exit status: \(code)")
-                        outputState.recordExitStatus()
+                        outputState.recordExitStatus(code)
                     }
                 }
 
                 // Use direct event-loop PTY callbacks to eliminate per-packet
                 // AsyncThrowingStream + Swift Concurrency executor hops.
-                if let execCommand = command {
+                if swap == nil && !self.usesPTY {
+                    let stream: SSHExecReadGate.Stream
+                    if let command {
+                        stream = try await SSHExecReadGate.open(
+                            CancellationSSHClientBox(client), command: command, environment: envVars
+                        )
+                    } else {
+                        guard let transport = self.shellTransport else { throw SSHError.notConnected }
+                        stream = try await SSHExecReadGate.openShell(on: transport, environment: envVars)
+                    }
+                    let (channel, events, reads) = stream
+                    defer { self.execInput = nil; channel.close(promise: nil) }
+                    try Task.checkCancellation()
+                    self.execInput = channel
+                    if self.config.shellOptions.nullStdin { channel.close(mode: .output, promise: nil) }
+                    self.transition(to: .running)
+                    self.onReady?()
+                    self.startConnectionServices()
+                    let normalizer = LFNormalizer()
+                    for try await event in events {
+                        try Task.checkCancellation()
+                        switch event {
+                        case .stdout(let bytes), .stderr(let bytes):
+                            sink.emit(normalizer.normalize(Data(bytes.readableBytesView)))
+                            reads.consumed(bytes.readableBytes, on: channel)
+                        case .exitStatus(let code):
+                            outputState.recordExitStatus(code)
+                        }
+                    }
+                } else if let execCommand = command {
                     try await client.withPTYExecDirect(
                         ptyRequest,
                         command: execCommand,
@@ -1453,98 +1633,48 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
                     )
                 }
 
-                if !outputState.didReceiveAnyByte {
+                if self.usesPTY && !outputState.didReceiveAnyByte {
                     Self.logger.error("PTY session ended before any inbound bytes — pty-req or shell-req likely rejected by server")
                 }
 
-                // Wait for any pending startup or replacement-adoption drain on the NIO
-                // event loop so a short-lived channel's buffered output (and swap reset)
-                // reaches the terminal BEFORE teardown or fireSessionEnd().
-                await outputState.waitForPendingDrainIfNeeded()
-
-                // Session ended - check if this was expected or not
-                await MainActor.run {
-                    // A replaced channel, or a replacement that never took over.
-                    guard self.mainChannelGeneration == generation else {
-                        swap?.finish(.failure(MainChannelSwapError.unavailable))
-                        return
-                    }
-                    Self.logger.info("PTY session stream ended")
-                    let wasRunning = self.isRunning
-                    self.isRunning = false
-                    self.stdinWriter = nil
-                    self.activeOutputState = nil
-
-                    // Use deterministic exit status check instead of network reachability heuristics
-                    let didReceiveExitStatus = self.receivedExitStatus || outputState.receivedExitStatus
-                    if didReceiveExitStatus {
-                        self.receivedExitStatus = true
-                    }
-                    if self.userInitiatedStop {
-                        // User explicitly closed the tab/window
-                        Self.logger.info("Session ended (user-initiated stop)")
-                        self.fireSessionEnd()
-                    } else if didReceiveExitStatus {
-                        // Shell exited normally (user typed 'exit' or Ctrl+D)
-                        Self.logger.info("Session ended normally (received exit status)")
-                        self.fireSessionEnd()
-                    } else if wasRunning, let onDisconnect = self.onDisconnect {
-                        // No exit status = connection died unexpectedly → trigger reconnection
-                        Self.logger.info("Session ended without exit status - triggering reconnection")
-                        onDisconnect(.serverClosed)
-                    } else {
-                        self.fireSessionEnd()
-                    }
-                }
-
+            } catch let failure as SSHClient.CommandFailed {
+                // Citadel can finish the stream by throwing the remote exit code.
+                outputState.recordExitStatus(failure.exitCode)
             } catch {
-                await outputState.waitForPendingDrainIfNeeded()
-                await MainActor.run {
-                    guard self.mainChannelGeneration == generation else {
-                        swap?.finish(.failure(error))
-                        return
-                    }
-                    if self.isRunning {
-                        Self.logger.error("SSH PTY error: \(error.localizedDescription)")
+                channelError = error
+            }
 
-                        // Determine error type for logging/UI purposes
-                        let isTCPShutdown = Self.isTCPShutdown(error)
-                        let isChannelEOF = Self.isChannelEOF(error)
+            // Deliver short-lived channels' buffered bytes before tearing down.
+            await outputState.waitForPendingDrainIfNeeded()
+            guard self.mainChannelGeneration == generation else {
+                swap?.finish(.failure(channelError ?? MainChannelSwapError.unavailable))
+                return
+            }
+            guard self.isRunning else { return }
+            self.isRunning = false
+            self.stdinWriter = nil
+            self.activeOutputState = nil
+            self.remoteExitStatus = outputState.exitStatus ?? self.remoteExitStatus
 
-                        // Signal failed state for progress indicator (unless it's just EOF)
-                        if !isChannelEOF {
-                            self.transition(to: .failed)
-                        }
-
-                        self.isRunning = false
-                        self.stdinWriter = nil
-                        self.activeOutputState = nil
-
-                        // Use deterministic exit status check instead of network reachability heuristics
-                        let didReceiveExitStatus = self.receivedExitStatus || outputState.receivedExitStatus
-                        if didReceiveExitStatus {
-                            self.receivedExitStatus = true
-                        }
-                        if self.userInitiatedStop {
-                            // User explicitly closed the tab/window
-                            Self.logger.info("Session error during user-initiated stop")
-                            self.fireSessionEnd()
-                        } else if didReceiveExitStatus {
-                            // Shell exited normally before the error (unlikely but handle it)
-                            Self.logger.info("Session error after receiving exit status - treating as normal close")
-                            self.fireSessionEnd()
-                        } else if let onDisconnect = self.onDisconnect {
-                            // No exit status = connection died unexpectedly → trigger reconnection
-                            let reason: ReconnectionManager.DisconnectReason = isTCPShutdown ? .networkLost : .serverClosed
-                            Self.logger.info("Session error without exit status - triggering reconnection: \(reason.description)")
-                            onDisconnect(reason)
-                        } else {
-                            // No reconnection handler - fall back to session end
-                            self.onOutput?("\r\n[Connection lost]\r\n")
-                            self.fireSessionEnd()
-                        }
-                    }
+            // A remote exit, including a nonzero command result, is definitive.
+            // Only a transport failure without a status can trigger reconnect.
+            if self.userInitiatedStop || self.remoteExitStatus != nil {
+                self.fireSessionEnd()
+                return
+            }
+            if let error = channelError {
+                Self.logger.error("SSH channel error: \(error.localizedDescription)")
+                if !Self.isChannelEOF(error) { self.transition(to: .failed) }
+            }
+            if let onDisconnect = self.onDisconnect {
+                let lost = channelError.map { Self.isTCPShutdown($0) } ?? false
+                onDisconnect(lost ? .networkLost : .serverClosed)
+            } else {
+                if let channelError {
+                    if let report = self.onClientDiagnostic { report(channelError.localizedDescription) }
+                    else { self.onOutput?("\r\n[Connection lost]\r\n") }
                 }
+                self.fireSessionEnd()
             }
         }
     }
@@ -1615,6 +1745,8 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
         activeOutputState?.markCancelled()
         activeOutputState = nil
         pendingChannelSwap?.abandon()
+        shellTransport = nil
+        execInput = nil
         stdinWriter = nil
         pendingResize = nil
         agentApprovalTask?.cancel()
@@ -1737,59 +1869,43 @@ final class CitadelSSHSession: SSHTerminalSession, MainChannelReplacing {
     // MARK: - Authentication Helpers (delegated to SSHConnectionHelper)
 
     private func buildAuthMethod(for config: SSHConfig) async throws -> SSHAuthAttempt {
-        try await SSHConnectionHelper.buildAuthMethod(
-            for: config,
-            sessionName: config.displayName,
-            onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
-        )
+        // Unlocking a key can ask for Face ID.
+        try await whilePrompting {
+            try await SSHConnectionHelper.buildAuthMethod(
+                for: config,
+                sessionName: config.displayName,
+                onKeyboardInteractiveChallenge: promptingForChallenge
+            )
+        }
+    }
+
+    private var promptingForChallenge: ((KeyboardInteractiveChallenge) async -> [String]?)? {
+        onKeyboardInteractiveChallenge.map { answer in
+            { [weak self] challenge in
+                guard let self else { return nil }
+                return await self.whilePrompting { await answer(challenge) }
+            }
+        }
     }
 
     private func buildAuthMethod(for jumpConfig: SSHConfig.JumpHostConfig) async throws -> SSHAuthAttempt {
-        try await SSHConnectionHelper.buildAuthMethod(
-            for: jumpConfig,
-            sessionName: "[Jump Host] \(jumpConfig.displayName)",
-            onKeyboardInteractiveChallenge: onKeyboardInteractiveChallenge
-        )
-    }
-
-    /// The host to dial directly, with special handling for .local and CGNAT.
-    private func resolveDirectConnectHost() async -> String {
-        if config.host.hasSuffix(".local") {
-            // For .local hostnames, pre-resolve to get routable IPv4
-            // Runs on background thread with timeout to avoid blocking main thread
-            Self.logger.info("Pre-resolving .local hostname: \(self.config.host)")
-
-            if let ipv4 = await NetworkAddressUtils.resolveToRoutableIPv4(hostname: config.host) {
-                // Connect using the resolved IPv4
-                Self.logger.info("Resolved \(self.config.host) to IPv4: \(ipv4)")
-                self.resolvedIPAddress = ipv4
-                SSHDebugLogger.shared.event("CONN", "resolve mode=local ip=\(ipv4)")
-                return ipv4
-            } else if let cachedIP = config.cachedIP {
-                // Resolution failed, try cached IP
-                Self.logger.info("Failed to resolve \(self.config.host), trying cached IP \(cachedIP)")
-                self.resolvedIPAddress = cachedIP
-                SSHDebugLogger.shared.event("CONN", "resolve mode=cached ip=\(cachedIP)")
-                return cachedIP
-            } else {
-                // No cached IP available, try connecting with hostname as last resort
-                Self.logger.warning("No routable IPv4 or cached IP for \(self.config.host), trying hostname")
-                SSHDebugLogger.shared.event("CONN", "resolve mode=fallback host=\(self.config.host)")
-                return config.host
-            }
-        } else if let cgnatIP = await NetworkAddressUtils.resolveToCGNATIPv4(hostname: config.host) {
-            // Check for CGNAT address - force IPv4 if detected
-            Self.logger.info("Detected CGNAT for \(self.config.host), forcing IPv4: \(cgnatIP)")
-            self.resolvedIPAddress = cgnatIP
-            SSHDebugLogger.shared.event("CONN", "resolve mode=cgnat ip=\(cgnatIP)")
-            return cgnatIP
+        try await whilePrompting {
+            try await SSHConnectionHelper.buildAuthMethod(
+                for: jumpConfig,
+                sessionName: "[Jump Host] \(jumpConfig.displayName)",
+                onKeyboardInteractiveChallenge: promptingForChallenge
+            )
         }
-        SSHDebugLogger.shared.event("CONN", "resolve mode=fallback host=\(self.config.host)")
-        return config.host
     }
 
     private func buildHostKeyValidator(for host: String, port: Int, label: String?) -> SSHHostKeyValidator {
-        SSHConnectionHelper.buildHostKeyValidator(for: host, port: port, label: label, onValidation: onHostKeyValidation)
+        let ask = onHostKeyValidation.map { validate in
+            { [weak self] (request: HostKeyValidationRequest) async -> HostKeyValidationResult in
+                guard let self else { return .reject }
+                return await self.whilePrompting { await validate(request) }
+            }
+        }
+        return SSHConnectionHelper.buildHostKeyValidator(for: host, port: port, label: label, onValidation: ask)
     }
 
     /// Categorize an error into a disconnect reason for the reconnection manager
@@ -2140,6 +2256,63 @@ nonisolated final class CitadelSSHDirectInputState: @unchecked Sendable {
     }
 }
 
+/// How far a connection attempt has come. From the login on, a wait can be
+/// the user's rather than the network's.
+private nonisolated final class SSHHandshakeProgress: Sendable {
+    enum Stage { case greeting, choosingCredential, loggingIn }
+    private let current = OSAllocatedUnfairLock(initialState: Stage.greeting)
+
+    private let hasLink = OSAllocatedUnfairLock(initialState: false)
+
+    var stage: Stage { current.withLock { $0 } }
+    /// The server sent a login notice with a link: it may be waiting for the
+    /// user to approve the login in a browser. Any other notice is just text.
+    var asksForApproval: Bool { hasLink.withLock { $0 } }
+
+    func noteBanner(_ message: String) {
+        if message.contains("://") { hasLink.withLock { $0 = true } }
+    }
+
+    func observing(_ method: SSHAuthenticationMethod) -> SSHAuthenticationMethod {
+        .custom(Observer(method: method, progress: self))
+    }
+
+    private final class Observer: NIOSSHClientUserAuthenticationDelegate, @unchecked Sendable {
+        private let method: SSHAuthenticationMethod
+        private let progress: SSHHandshakeProgress
+
+        init(method: SSHAuthenticationMethod, progress: SSHHandshakeProgress) {
+            self.method = method
+            self.progress = progress
+        }
+
+        func nextAuthenticationType(
+            availableMethods: NIOSSHAvailableUserAuthenticationMethods,
+            nextChallengePromise: EventLoopPromise<NIOSSHUserAuthenticationOffer?>
+        ) {
+            progress.current.withLock { $0 = .choosingCredential }
+            nextChallengePromise.futureResult.whenComplete { [progress] _ in
+                progress.current.withLock { $0 = .loggingIn }
+            }
+            method.nextAuthenticationType(availableMethods: availableMethods, nextChallengePromise: nextChallengePromise)
+        }
+
+        func serverSignatureAlgorithmsReceived(_ algorithms: [String]) {
+            method.serverSignatureAlgorithmsReceived(algorithms)
+        }
+
+        func respondToKeyboardInteractiveChallenge(
+            name: String, instruction: String, prompts: [NIOSSHKeyboardInteractivePrompt],
+            responsePromise: EventLoopPromise<[String]>
+        ) {
+            method.respondToKeyboardInteractiveChallenge(
+                name: name, instruction: instruction, prompts: prompts, responsePromise: responsePromise)
+        }
+
+        func authenticationSucceededPartially() { method.authenticationSucceededPartially() }
+    }
+}
+
 /// Notes when a connection last delivered data.
 private nonisolated final class ReceiveClock: Sendable {
     private let instant = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
@@ -2182,7 +2355,7 @@ private nonisolated final class DirectChannelOutputState: @unchecked Sendable {
     private struct State {
         var phase: Phase
         var firstByteLogged = false
-        var receivedExitStatus = false
+        var exitStatus: Int32?
         var writer: TTYStdinWriter?
         var initialActivationTask: Task<Void, Never>?
         var startupDrainFuture: EventLoopFuture<Void>?
@@ -2209,12 +2382,12 @@ private nonisolated final class DirectChannelOutputState: @unchecked Sendable {
         state.withLock { $0.firstByteLogged }
     }
 
-    var receivedExitStatus: Bool {
-        state.withLock { $0.receivedExitStatus }
+    var exitStatus: Int32? {
+        state.withLock { $0.exitStatus }
     }
 
-    func recordExitStatus() {
-        state.withLock { $0.receivedExitStatus = true }
+    func recordExitStatus(_ code: Int) {
+        state.withLock { $0.exitStatus = Int32(clamping: code) }
     }
 
     func setInitialActivationTask(_ task: Task<Void, Never>) {
@@ -3094,5 +3267,20 @@ extension CitadelSSHSession: SSHAuthBannerCardProviding {}
 extension CitadelSSHSession: AdHocForwardingProviding {
     func tunnelDial() -> SOCKS5ProxyServer.Dial? {
         client.map { SOCKS5ProxyServer.directTCPIPDial(client: $0) }
+    }
+}
+
+/// Citadel sets autoRead after adding its handlers. On an SSH child channel
+/// this only changes the flag. The client's first write is the SSH banner,
+/// emitted from handlerAdded. Start reading on the next event-loop turn,
+/// after both SSH handlers and the automatic read policy are in place.
+private nonisolated final class JumpHandshakeRead: ChannelOutboundHandler, RemovableChannelHandler, @unchecked Sendable {
+    typealias OutboundIn = ByteBuffer
+
+    func write(context: ChannelHandlerContext, data: NIOAny, promise: EventLoopPromise<Void>?) {
+        let channel = context.channel
+        context.write(data, promise: promise)
+        channel.pipeline.removeHandler(self, promise: nil)
+        channel.eventLoop.execute { channel.read() }
     }
 }
