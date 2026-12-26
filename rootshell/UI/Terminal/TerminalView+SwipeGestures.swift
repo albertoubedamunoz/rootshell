@@ -43,6 +43,12 @@ extension Ghostty.TerminalView {
             toggleTrackpadCursor()
             return
         }
+        // Pane presets move in the split host, or switch tabs from a lone pane or with Shift.
+        if preset.isPaneCycle, !swipesTabsWithShift, let host = enclosingSplitHost, host.swipeablePanes.count > 1 {
+            host.paneSwipe.step(forward: preset == .nextPane)
+            return
+        }
+        let preset = preset.tabFallback ?? preset
         // App-action presets post a notification; sequence presets write to the terminal.
         if let name = preset.notificationName {
             triggerHapticFeedback()
