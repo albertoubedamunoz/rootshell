@@ -1747,7 +1747,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             switch slot {
             case .custom(let id):
                 guard let custom = manager.customKey(for: id) else { return nil }
-                return Model.Key(title: custom.label, action: .custom(id), symbol: custom.iconName, accessibility: custom.label,
+                return Model.Key(title: custom.label, action: .custom(id), symbol: custom.availableIconName, accessibility: custom.label,
                                  glyphColor: glyphColor)
             case .builtIn(let id):
                 guard !toolbarLayout.hiddenKeys.contains(id) else { return nil }
@@ -3840,15 +3840,20 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         modifierState.consume()
         cancelInteraction(preservingModifiers: true)
         host?.touchKeyboardInvalidateSuggestions()
-        // Ghostty-encoded keys arrive asynchronously and would reorder against
-        // raw steps, so only a lone combo takes that path.
+        // A lone combo goes out now, before another touch can cancel it.
         if steps.count == 1, case .keyCombo(let combo) = steps[0], canSend,
            sequenceDelegate?.sendKeyCombo(combo) == true { completion?(); return }
         sequenceTask = Task { @MainActor [weak self] in
-            for step in steps {
+            for (index, step) in steps.enumerated() {
                 guard !Task.isCancelled, let self, self.canSend else { return }
                 let data = step.terminalData()
-                self.sequenceDelegate?.sendRawData(data)
+                var encoded = false
+                if case .keyCombo(let combo) = step {
+                    encoded = self.sequenceDelegate?.sendKeyCombo(combo) == true
+                }
+                // Sequence data shares the encoded keys' queue, so steps stay in order.
+                if !encoded, !data.isEmpty { self.sequenceDelegate?.sendSequenceData(data) }
+                if encoded, self.sequenceDelegate?.pasteIsLate == true, index < steps.count - 1 { return }
                 if data.last == 0x1b { try? await Task.sleep(for: .milliseconds(50)) }
             }
             guard !Task.isCancelled else { return }

@@ -289,8 +289,21 @@ extension Ghostty {
         private weak var paneZoomKeyboardOwner: AnyObject?
         weak var revealedGatewayModel: TabsModel?
         private(set) var waitingForGatewayReveal = false
+        private var passwordPromptOwnsKeyboard = false
         var overlayOwnsKeyboard: Bool {
             sceneOverlayOwnsKeyboard || paneZoomKeyboardOwner != nil || waitingForGatewayReveal
+                || passwordPromptOwnsKeyboard
+        }
+
+        /// The reconnect password prompt covers this pane and its field needs
+        /// the keyboard, so late focus passes here must not take it back.
+        private func syncPasswordPromptKeyboardOwnership() {
+            var prompting = false
+            if case .needsPassword = restorationState { prompting = true }
+            guard prompting != passwordPromptOwnsKeyboard else { return }
+            let wasOwned = overlayOwnsKeyboard
+            passwordPromptOwnsKeyboard = prompting
+            updateOverlayKeyboardOwnership(wasOwned: wasOwned)
         }
 
         /// A restored gateway can have logical focus before its controller
@@ -1524,7 +1537,7 @@ extension Ghostty {
         var herdrFallbackScroll = HerdrFallbackScroll()
 
         /// Last known mouse position for discrete scroll wheel events (Mac Catalyst)
-        var lastMousePosition: CGPoint = .zero
+        var lastMousePosition: CGPoint?
 
         // Keyboard/input state is owned by TerminalInputController. These
         // accessors keep the existing input and gesture code compiling while
@@ -1660,6 +1673,10 @@ extension Ghostty {
         /// The sequence prefix a one-shot keyboard is waiting out, by the
         /// tracker's generation, so its expiry finishes only that keyboard.
         var oneShotKeyboardPrefixGeneration: UInt64?
+        /// The last custom-key combo pasted something that has not been sent yet.
+        var pasteIsLate = false
+        /// A custom-key combo is running, so what its shortcut types joins the sequence's queue.
+        var isSendingKeyCombo = false
         var dictationSettleDeadline: TimeInterval?
         /// On-device dictation output held behind a delayed Return, in order.
         var dictationPending: [(submit: Bool, work: @MainActor (Ghostty.TerminalView) -> Void)] = []
@@ -1973,6 +1990,7 @@ extension Ghostty {
             }
             state.onSurfaceOverlayActivityChanged = { [weak self] in
                 self?.syncSelectionHandlesForSurfaceActivity()
+                self?.syncPasswordPromptKeyboardOwnership()
             }
 
             let terminalUUID = self.uuid
@@ -3165,7 +3183,7 @@ extension Ghostty {
                 if state.capturesMouse {
                     state.mouse(kind: action == GHOSTTY_MOUSE_PRESS ? 0 : 1,
                                 button: button == GHOSTTY_MOUSE_RIGHT ? 1 : (button == GHOSTTY_MOUSE_MIDDLE ? 2 : 0),
-                                at: lastMousePosition)
+                                at: lastMousePosition ?? .zero)
                 } else if action == GHOSTTY_MOUSE_RELEASE { state.endDrag() }
                 return
             }
@@ -3186,7 +3204,7 @@ extension Ghostty {
             invalidateWritingAssistance()
             AgentAttentionCenter.shared.noteUserScrolling()
             if let state = herdrEndpointPane {
-                state.scroll(deltaX: CGFloat(deltaX), deltaY: CGFloat(deltaY), at: lastMousePosition)
+                state.scroll(deltaX: CGFloat(deltaX), deltaY: CGFloat(deltaY), at: lastMousePosition ?? .zero)
                 return
             }
             guard let surface = surface else { return }
@@ -4312,7 +4330,7 @@ extension Ghostty {
             super.layoutSubviews()
             updateBrightnessHUDPlacement()
             updateMouseInteractionOverlayPlacement()
-            layoutRexGatewayOverlay()
+            layoutGatewayOverlay()
             #if !targetEnvironment(macCatalyst)
             trackpadCursor?.boundsDidChange()
             #endif
@@ -4401,7 +4419,7 @@ extension Ghostty {
             #if os(iOS) && !targetEnvironment(macCatalyst)
             guard iPadVisorController.permitsFocus(self) else { return false }
             #endif
-            guard !rexGatewayDialogOwnsKeyboard else { return false }
+            guard !gatewayDialogOwnsKeyboard else { return false }
             if !isFirstResponder { invalidateWritingAssistance(resetDocument: true) }
             refreshWritingAssistanceTraits()
             // Gate: while a keyboard-owning overlay (tab sidebar, connection
@@ -7078,6 +7096,8 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
     /// Keep raw sequence steps behind encoded combos in Ghostty's I/O queue.
     /// Sending straight to the session could overtake an asynchronous key write.
     func sendSequenceData(_ data: Data) {
+        // Text ends a pending shortcut prefix, as typing it would.
+        KeySequenceTracker.shared.resetIfOwnedBy(self)
         // Preserve semantic Escape handling (discovery dismissal/gateway detach).
         if coversGatewayShell
             || (data == Data([0x1B]) && (discoveredSessions != nil
@@ -7085,7 +7105,9 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
             sendRawData(data)
             return
         }
-        guard surface != nil || herdrEndpointPane != nil else { sendRawData(data); return }
+        // A Rex pane's encoded keys and pastes skip Ghostty's queue, so its bytes do too.
+        guard !isRexPane, surface != nil || herdrEndpointPane != nil else { sendRawData(data); return }
+        if !hasUserTyped { hasUserTyped = true }
         commitKoreanCompositionIfNeeded(external: true)
         NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
         noteUserInput()
@@ -7106,18 +7128,27 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
     }
 
     /// Custom-key combos go through Ghostty so kitty/CSI u modes keep Shift
-    /// (Ctrl+Shift+[ under Neovim). Cmd combos keep raw bytes, avoiding app keybinds.
+    /// (Ctrl+Shift+[ under Neovim). Cmd combos are offered to the app's shortcuts,
+    /// as from the toolbar's own Cmd key; other single combos never match one.
     func sendKeyCombo(_ combo: SequenceStep.KeyCombo) -> Bool {
+        var modifiers: KeyModifiers = []
+        if combo.modifiers.contains(.ctrl) { modifiers.insert(.control) }
+        if combo.modifiers.contains(.alt) { modifiers.insert(.alt) }
+        if combo.modifiers.contains(.shift) { modifiers.insert(.shift) }
+        if combo.modifiers.contains(.cmd) { modifiers.insert(.command) }
+
+        commitKoreanCompositionIfNeeded(external: true)
+        pasteIsLate = false
+        isSendingKeyCombo = true
+        defer { isSendingKeyCombo = false }
+        if handleSoftwareKeyShortcut(combo.key.input, modifiers: modifiers) { return true }
+
         guard !combo.modifiers.isEmpty, !combo.modifiers.contains(.cmd) else { return false }
         // A lone-ESC combo (Shift+Esc, Ctrl+[) keeps the raw path's discovery
         // dismissal and herdr/tmux gateway detach.
         if combo.terminalData() == Data([0x1B]),
            discoveredSessions != nil || coversGatewayShell
             || tmuxController?.isActive == true || isTmuxGatewaySurfaceActive { return false }
-        var modifiers: KeyModifiers = []
-        if combo.modifiers.contains(.ctrl) { modifiers.insert(.control) }
-        if combo.modifiers.contains(.alt) { modifiers.insert(.alt) }
-        if combo.modifiers.contains(.shift) { modifiers.insert(.shift) }
 
         var char: Character?
         var usage: UIKeyboardHIDUsage?
@@ -7152,8 +7183,8 @@ extension Ghostty.TerminalView: KeyboardButtonDelegate {
         case .special(.pageDown): usage = .keyboardPageDown
         }
 
-        commitKoreanCompositionIfNeeded(external: true)
         NotificationCenter.default.post(name: .ghosttyDidReceiveInput, object: self)
+        if !hasUserTyped { hasUserTyped = true }
         if let char { return sendViaGhosttyKeyEvent(char, modifiers: modifiers) }
         guard let usage else { return false }
         let mods = Self.ghosttyMods(modifiers)

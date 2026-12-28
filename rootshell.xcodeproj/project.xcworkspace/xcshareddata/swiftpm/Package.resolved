@@ -33,8 +33,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/Citadel-rootshell.git",
       "state" : {
-        "revision" : "6ad0dd21d740436fab732c607748bfa6533c8e82",
-        "version" : "0.12.19"
+        "revision" : "9f3a2289154c013f68e822f5e4ba4d3321efae2b",
+        "version" : "0.12.20"
       }
     },
     {
@@ -114,8 +114,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/libarchive_ios-rootshell.git",
       "state" : {
-        "revision" : "b78aac6eb83b5ec23ad5b5650c1a1c98d26f18b2",
-        "version" : "0.1.4"
+        "revision" : "672816afcbfde7f404c78232ed0421cb11d54c78",
+        "version" : "0.1.5"
       }
     },
     {
@@ -141,7 +141,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/neovim-rootshell.git",
       "state" : {
-        "revision" : "845cefacb65e1bcd555a8a88c3321da8f60f1658"
+        "revision" : "ee47c6e58e10ad6332cbc8fd8a2bf20e8219f99c"
       }
     },
     {
@@ -167,8 +167,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/rootshell-vnc.git",
       "state" : {
-        "revision" : "d92ebd12b8c68cc24ac29361a0e60b5236758dae",
-        "version" : "0.1.63"
+        "revision" : "e5ee0ded1c9ff1280218cdca118a979326e6bf2a",
+        "version" : "0.1.64"
       }
     },
     {
@@ -418,8 +418,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/trzsz-ssh-rootshell.git",
       "state" : {
-        "revision" : "55dee4a36e72918d296d6023b90c7a4016d00768",
-        "version" : "0.2.38"
+        "revision" : "21d7ec6191273841c77b04cd30a148d0fb729a15",
+        "version" : "0.2.39"
       }
     },
     {
@@ -427,8 +427,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/vim-rootshell.git",
       "state" : {
-        "revision" : "837e9f4a578a6981f7551e16abe82f2b6d6162cc",
-        "version" : "0.2.5"
+        "revision" : "388634ada01d09e4e11e0cf6c1a9fc0757c13873",
+        "version" : "0.2.6"
       }
     },
     {
