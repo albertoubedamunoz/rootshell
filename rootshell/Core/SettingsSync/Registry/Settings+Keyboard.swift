@@ -16,9 +16,11 @@ extension TerminalWritingAssistanceMode: SettingValue {}
 extension KeyboardArrowJoystickButton.Mode: SettingValue {}
 extension TerminalTouchKeyboardModel.FloatingGlassStyle: SettingValue {}
 extension TerminalTouchKeyboardModel.Height: SettingValue {}
+extension TerminalTouchKeyboardModel.FrontWidth: SettingValue {}
 extension TerminalTouchKeyboardModel.Style: SettingValue {}
 extension TerminalTouchKeyboardModel.Layout: SettingValue {}
 extension TerminalTouchKeyboardModel.PhosphorColor: SettingValue {}
+extension TerminalTouchKeyboardModel.CornerLabels: SettingValue {}
 
 nonisolated extension Settings {
     enum Keyboard {
@@ -53,6 +55,19 @@ nonisolated extension Settings {
         static let touchCharacterPreview = SettingKey(
             "terminalTouchKeyboardCharacterPreview", default: true, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-character-preview", title: String(localized: "Character Preview"))
+        static let touchFlicks = SettingKey(
+            "terminalTouchKeyboardFlicks", default: true, group: .keyboard, policy: .localByDefault,
+            configKey: "terminal-touch-keyboard-flicks",
+            title: String(localized: "Flick Up for Symbols", comment: "Setting title"))
+        static let touchHoldSymbols = SettingKey(
+            "terminalTouchKeyboardHoldSymbols", default: true, group: .keyboard, policy: .localByDefault,
+            configKey: "terminal-touch-keyboard-hold-symbols",
+            title: String(localized: "Hold for Symbols", comment: "Setting title"))
+        static let touchCornerLabels = SettingKey(
+            "terminalTouchKeyboardCornerLabels", default: TerminalTouchKeyboardModel.CornerLabels.all,
+            group: .keyboard, policy: .localByDefault,
+            configKey: "terminal-touch-keyboard-corner-labels",
+            title: String(localized: "Corner Labels", comment: "Setting title"))
         static let touchHeight = SettingKey(
             "terminalTouchKeyboardHeight", default: TerminalTouchKeyboardModel.Height.large,
             group: .keyboard, policy: .localByDefault,
@@ -61,6 +76,10 @@ nonisolated extension Settings {
         static let touchHeightDuoFront = SettingKey<TerminalTouchKeyboardModel.Height?>(
             "terminalTouchKeyboardHeightDuoFront", default: nil, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-height-duo-front", title: String(localized: "Front Display Keyboard Height"))
+        static let touchWidthDuoFront = SettingKey(
+            "terminalTouchKeyboardWidthDuoFront", default: TerminalTouchKeyboardModel.FrontWidth.full,
+            group: .keyboard, policy: .localByDefault,
+            configKey: "terminal-touch-keyboard-width-duo-front", title: String(localized: "Front Display Keyboard Width"))
         /// Splits the docked keys on iPad and on iPhone Duo's flat inner display, as a bent fold does.
         static let touchSplit = SettingKey(
             "terminalTouchKeyboardSplit", default: false, group: .keyboard, policy: .localByDefault,
@@ -165,7 +184,8 @@ nonisolated extension Settings {
         static let all: [AnySettingDefinition] = [
             swapCommandOption.erased, optionKeyAsAlt.erased, forceASCIIKeyboard.erased, doubleSpaceForPeriod.erased, composeAutocorrect.erased,
             writingAssistance.erased, touchEnabled.erased, touchInTextFields.erased, touchLayout.erased, touchLayouts.erased, touchSuggestions.erased, touchHaptics.erased, touchCharacterPreview.erased,
-            touchHeight.erased, touchHeightDuoFront.erased, touchSplit.erased, touchGlyphs.erased, touchStyle.erased, touchThemeAware.erased, touchLetterPrediction.erased,
+            touchFlicks.erased, touchHoldSymbols.erased, touchCornerLabels.erased,
+            touchHeight.erased, touchHeightDuoFront.erased, touchWidthDuoFront.erased, touchSplit.erased, touchGlyphs.erased, touchStyle.erased, touchThemeAware.erased, touchLetterPrediction.erased,
             touchSteampunkThemeAwareKeycaps.erased, touchGlassThemeKeys.erased, touchPhosphorColor.erased, touchNeonBrightness.erased, touchClickSound.erased,
             spaceCursorSpeed.erased, touchStatePerTab.erased, touchSystemFloating.erased, touchFloatingGlassStyle.erased, touchFloatingGlassTintOpacity.erased,
             touchChooserPresented.erased,
@@ -291,6 +311,10 @@ nonisolated extension Settings {
         static let keyColors = SettingKey<Data?>(
             "keyboardToolbarKeyColors", default: nil, group: .keyboardToolbar, policy: .localByDefault,
             title: String(localized: "Individual Toolbar Key Colors", comment: "Setting title"))
+        /// Changes to what the terminal keyboard's letter keys type on a flick or a hold, as JSON.
+        static let touchKeys = SettingKey<Data?>(
+            "terminalTouchKeyboardLetterKeys", default: nil, group: .keyboardToolbar, policy: .localByDefault,
+            title: String(localized: "Keyboard Keys", comment: "Setting title"))
         static let drawerToggleMode = SettingKey(
             "keyboardToolbarDrawerToggleMode", default: DrawerToggleMode.stack, group: .keyboardToolbar, policy: .localByDefault,
             configKey: "keyboard-toolbar-drawer-toggle-mode",
@@ -320,6 +344,7 @@ nonisolated extension Settings {
             drawerOpenByDefault.erased, drawerToggleMode.erased, keycaps.erased, style.erased,
             glyphColoring.erased, glyphColor.erased, glyphColorModifiers.erased, glyphColorNavigation.erased,
             glyphColorSymbols.erased, glyphColorActions.erased, glyphColorCustomKeys.erased, keyColors.erased,
+            touchKeys.erased,
             sizePhone.erased, sizePad.erased, sizeDuoInner.erased, sizeDuoFront.erased,
             minKeyWidthPhone.erased, minKeyWidthPad.erased, minKeyWidthDuoInner.erased, minKeyWidthDuoFront.erased,
             persistent.erased, showWithHardwareKeyboard.erased, arrowJoystickMode.erased,

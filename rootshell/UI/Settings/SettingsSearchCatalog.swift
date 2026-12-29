@@ -33,10 +33,12 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case battery
     case visor
     case toolbarKeys
+    case touchKeys
     case touchKeyboard
     case dictation
     case dictationModels
     case dictationVocabulary
+    case dictationCleanup
     case newTabAction
     case multiplexerTabCloseAction
     case keyboardShortcuts
@@ -80,6 +82,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case multiplexerTmux
     case multiplexerZellij
     case multiplexerHerdr
+    case multiplexerHerdrCore
     case multiplexerZmx
     case multiplexerRex
     case codingAgents
@@ -238,6 +241,10 @@ extension SettingsSearchDestination {
         case .toolbarKeys:
             Meta(section: .terminal, title: String(localized: "Toolbar Keys"), systemImage: "keyboard",
                  keywords: ["toolbar", "custom keys"])
+        case .touchKeys:
+            Meta(section: .terminal, title: String(localized: "Keyboard Keys"), systemImage: "arrow.up.square",
+                 keywords: ["flick", "swipe up", "hold", "long press", "symbols", "numbers", "secondary", "accents",
+                            "terminal keyboard", "custom keys", "remap", "letter keys", "shift key", "return key"])
         case .dictation:
             Meta(section: .terminal, title: String(localized: "Dictation"), systemImage: "mic",
                  keywords: ["dictation", "speech", "voice", "microphone", "speech to text", "transcribe", "parakeet",
@@ -251,6 +258,10 @@ extension SettingsSearchDestination {
             Meta(section: .terminal, title: String(localized: "Vocabulary Boost"), systemImage: "text.book.closed",
                  keywords: ["vocabulary", "custom words", "boost", "kubectl", "hostnames", "identifiers",
                             "context biasing", "sounds like"])
+        case .dictationCleanup:
+            Meta(section: .terminal, title: String(localized: "AI Cleanup"), systemImage: "sparkles",
+                 keywords: ["dictation", "cleanup", "ai", "model", "reasoning", "correct", "fix", "rewrite", "polish",
+                            "misheard", "punctuation", "filler words", "llm"])
         case .newTabAction:
             Meta(section: .terminal, title: String(localized: "New Tab Action"), systemImage: "plus.rectangle.on.rectangle",
                  keywords: ["new tab", "local", "ssh", "tmux", "last connection", "default"])
@@ -380,7 +391,7 @@ extension SettingsSearchDestination {
                  keywords: ["ssh", "transport", "health", "probe", "post-quantum", "kex"])
         case .multiplexers:
             Meta(section: .connections, title: String(localized: "Multiplexers"), systemImage: "rectangle.split.2x1",
-                 keywords: ["session manager", "multiplexer", "tmux", "zellij", "herdr", "zmx", "rex", "rootplex"])
+                 keywords: ["session manager", "multiplexer", "tmux", "zellij", "herdr", "herdr-core", "zmx", "rex", "rootplex"])
         case .multiplexerTmux:
             Meta(section: .connections, title: "tmux", systemImage: MultiplexerType.tmux.iconName,
                  keywords: ["multiplexer", "discover sessions", "discovery", "session name", "attach"])
@@ -390,6 +401,9 @@ extension SettingsSearchDestination {
         case .multiplexerHerdr:
             Meta(section: .connections, title: "herdr", systemImage: MultiplexerType.herdr.iconName,
                  keywords: ["multiplexer", "discover sessions", "discovery", "session name", "attach"])
+        case .multiplexerHerdrCore:
+            Meta(section: .connections, title: "herdr-core", systemImage: MultiplexerType.herdrCore.iconName,
+                 keywords: ["multiplexer", "discover sessions", "discovery"])
         case .multiplexerZmx:
             Meta(section: .connections, title: "zmx", systemImage: MultiplexerType.zmx.iconName,
                  keywords: ["multiplexer", "discover sessions", "discovery", "session name", "attach"])
@@ -481,9 +495,9 @@ extension SettingsSearchDestination {
         switch self {
         case .appIcon:
             return AppIconManager.isSupported
-        case .touchKeyboard:
+        case .touchKeyboard, .touchKeys:
             return !SearchBuild.isCatalyst && !SearchBuild.isVisionOS
-        case .dictation, .dictationModels, .dictationVocabulary:
+        case .dictation, .dictationModels, .dictationVocabulary, .dictationCleanup:
             return DictationSupport.isCompiled
         case .promptAndUsername, .bookmarkedLocations, .locationDiary:
             return !SearchBuild.isCatalyst
@@ -1005,6 +1019,14 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("toolbar-saved-layouts", String(localized: "Saved Toolbar Layouts"), in: .toolbarKeys,
                 keywords: ["save", "backup", "restore", "copy", "duplicate", "layout"]),
 
+            // MARK: Keyboard Keys (touch)
+            row("touch-keys-flick", String(localized: "Flick Up for Symbols"), in: .touchKeys, icon: "arrow.up",
+                keywords: ["flick", "swipe up", "numbers", "symbols", "terminal keyboard"], available: isTouch),
+            row("touch-keys-hold", String(localized: "Hold for Symbols"), in: .touchKeys, icon: "hand.tap",
+                keywords: ["long press", "hold", "accents", "symbols", "terminal keyboard"], available: isTouch),
+            row("touch-keys-corner-labels", String(localized: "Corner Labels"), in: .touchKeys, icon: "textformat.superscript",
+                keywords: ["hint", "corner", "secondary", "keycap", "terminal keyboard"], available: isTouch),
+
             // MARK: Keyboard Shortcuts
             row("keybinds-ghostty-import", String(localized: "Import Keybinds from Ghostty Config"), in: .keyboardShortcuts, icon: "doc.badge.plus",
                 keywords: ["ghostty config", "keybind", "import", "reload"]),
@@ -1052,6 +1074,10 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["control mode", "gateway", "attach"]),
             row("mux-auto-hide-gateway-herdr", String(localized: "Auto-hide Gateway"), in: .multiplexerHerdr, icon: "eye.slash",
                 keywords: ["control mode", "gateway", "attach"]),
+            row("mux-herdr-core-machines", String(localized: "Show Other Machines"), in: .multiplexerHerdrCore, icon: "server.rack",
+                keywords: ["machines", "remote", "spaces", "hide"]),
+            row("mux-herdr-core-background", String(localized: "Show Background Terminals"), in: .multiplexerHerdrCore, icon: "square.stack.3d.down.right",
+                keywords: ["agent", "helpers", "hide"]),
             row("mux-auto-hide-rex-server", String(localized: "Auto-hide Server Tab"), in: .multiplexerRex, icon: "eye.slash",
                 keywords: ["server", "status", "gateway"]),
             row("mux-rex-remote-control", String(localized: "Remote Control"), in: .multiplexerRex, icon: "dot.radiowaves.left.and.right",
@@ -1252,6 +1278,10 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["preview", "live", "hands-free", "commit", "auto insert", "press return"]),
             row("dictation-formatting", String(localized: "Dictation Formatting"), in: .dictation, icon: "textformat",
                 keywords: ["command", "prose", "agent prompt", "spoken symbols", "dash", "slash", "lowercase"]),
+            row("dictation-cleanup-context", String(localized: "Use Recent Terminal Output"), in: .dictationCleanup,
+                icon: "text.alignleft", keywords: ["scrollback", "history", "context", "screen", "privacy", "redact"]),
+            row("dictation-cleanup-reasoning", String(localized: "Cleanup Reasoning"), in: .dictationCleanup, icon: "brain",
+                keywords: ["effort", "thinking", "speed", "model"]),
             row("dictation-agent", String(localized: "Agent Prompts"), in: .dictation, icon: "sparkles",
                 keywords: ["claude code", "codex", "filler words", "camel case", "snake case", "file mention",
                            "slash command", "quick replies", "new line"]),
@@ -1424,6 +1454,12 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         #endif
     case .toolbarKeys:
         KeyboardToolbarSettingsView()
+    case .touchKeys:
+        #if !os(visionOS) && !targetEnvironment(macCatalyst)
+        TouchKeysSettingsView()
+        #else
+        EmptyView()
+        #endif
     case .dictation:
         #if canImport(FluidAudio) && !CHINA_BUILD
         DictationSettingsView()
@@ -1439,6 +1475,12 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
     case .dictationVocabulary:
         #if canImport(FluidAudio) && !CHINA_BUILD
         DictationVocabularyView()
+        #else
+        EmptyView()
+        #endif
+    case .dictationCleanup:
+        #if canImport(FluidAudio) && !CHINA_BUILD
+        DictationCleanupSettingsView()
         #else
         EmptyView()
         #endif
@@ -1546,6 +1588,8 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         MultiplexerDetailSettingsView(page: .zellij)
     case .multiplexerHerdr:
         MultiplexerDetailSettingsView(page: .herdr)
+    case .multiplexerHerdrCore:
+        MultiplexerDetailSettingsView(page: .herdrCore)
     case .multiplexerZmx:
         MultiplexerDetailSettingsView(page: .zmx)
     case .multiplexerRex:
