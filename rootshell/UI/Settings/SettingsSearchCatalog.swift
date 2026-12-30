@@ -935,6 +935,10 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["scrollback", "scroll", "slide", "dismiss", "keyboard", "toolbar"], available: isTouch),
             row("keyboard-hide-in-full-screen-apps", String(localized: "Hide Keyboard in Full-Screen Apps"), in: .terminal, icon: "rectangle.expand.vertical",
                 keywords: ["swipe", "scroll", "resize", "grid", "keyboard", "vim", "tmux"], available: isTouch),
+            row("keyboard-full-screen-swipe-only-hides", String(localized: "First Swipe Only Hides Keyboard"), in: .terminal, icon: "hand.draw",
+                keywords: ["swipe", "scroll", "full screen", "hide", "keyboard", "vim", "tmux"], available: isTouch),
+            row("keyboard-hide-in-all-terminals", String(localized: "Hide Keyboard in All Terminals"), in: .terminal, icon: "rectangle.on.rectangle",
+                keywords: ["swipe", "scrollback", "full screen", "hide", "keyboard", "tabs", "panes", "global"], available: isTouch),
             row("keyboard-resize-grid-in-scrollback", String(localized: "Resize Grid with Keyboard"), in: .terminal, icon: "arrow.up.and.down.square",
                 keywords: ["scrollback", "rows", "resize", "grid", "keyboard"], available: isTouch),
             row("key-repeat-delay", String(localized: "Delay Until Repeat"), in: .keyRepeat, icon: "timer",
@@ -1026,6 +1030,12 @@ struct SettingsSearchEntry: Identifiable, Hashable {
                 keywords: ["long press", "hold", "accents", "symbols", "terminal keyboard"], available: isTouch),
             row("touch-keys-corner-labels", String(localized: "Corner Labels"), in: .touchKeys, icon: "textformat.superscript",
                 keywords: ["hint", "corner", "secondary", "keycap", "terminal keyboard"], available: isTouch),
+
+            row("touch-keys-two-finger", String(localized: "Two-Finger Swipes"), in: .touchKeys, icon: "hand.draw",
+                keywords: ["two finger", "gesture", "swipe", "arrow keys", "trackpad", "cursor", "terminal keyboard"], available: isTouch),
+            row("toolbar-macros", String(localized: "Custom Key Macros"), in: .toolbarKeys,
+                keywords: ["macro", "snippet", "abbreviation", "text shortcut", "text replacement", "delay", "wait",
+                           "repeat", "clipboard", "function key", "f1", "sequence"]),
 
             // MARK: Keyboard Shortcuts
             row("keybinds-ghostty-import", String(localized: "Import Keybinds from Ghostty Config"), in: .keyboardShortcuts, icon: "doc.badge.plus",
