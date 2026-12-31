@@ -597,6 +597,7 @@ extension Ghostty {
                     syncProjectedRemotePortMonitor()
                     refreshPanePresentationTitle(immediate: true)
                 }
+                refreshImageFileAccess()
             }
         }
         var isHerdrPane: Bool { herdrPaneBinding != nil }
@@ -607,7 +608,9 @@ extension Ghostty {
             let gatewayUUID: UUID
             let address: String
         }
-        var herdrCorePaneBinding: HerdrCorePaneBinding?
+        var herdrCorePaneBinding: HerdrCorePaneBinding? {
+            didSet { refreshImageFileAccess() }
+        }
         var isHerdrCorePane: Bool { herdrCorePaneBinding != nil }
 
         /// When set, this view shows one Rex terminal block, fed by the
@@ -623,6 +626,7 @@ extension Ghostty {
         var rexPaneBinding: RexPaneBinding? {
             didSet {
                 if (rexPaneBinding == nil) != (oldValue == nil) { syncRexKeyOutput() }
+                refreshImageFileAccess()
             }
         }
         // Keep collecting live shell titles while a server label is in effect.
@@ -1011,7 +1015,10 @@ extension Ghostty {
 
         /// Connection configuration for this terminal session
         var connectionConfig: ConnectionConfig {
-            didSet { refreshPanePresentationTitle(immediate: true) }
+            didSet {
+                refreshPanePresentationTitle(immediate: true)
+                refreshImageFileAccess()
+            }
         }
 
         /// The profile ID that created this terminal (nil for non-profile connections)
@@ -1680,7 +1687,7 @@ extension Ghostty {
         /// The sequence prefix a one-shot keyboard is waiting out, by the
         /// tracker's generation, so its expiry finishes only that keyboard.
         var oneShotKeyboardPrefixGeneration: UInt64?
-        /// The last custom-key combo pasted something that has not been sent yet.
+        /// The last combo’s paste is pending or was rejected. Stop subsequent steps.
         var pasteIsLate = false
         /// A custom-key combo is running, so what its shortcut types joins the sequence's queue.
         var isSendingKeyCombo = false
@@ -1692,6 +1699,14 @@ extension Ghostty {
         var dictationDelivering = false
         /// How much of `userInputGeneration` was dictation's own input.
         var dictationOwnInput: UInt64 = 0
+
+        /// See TerminalView+ImageFiles.swift. What the surface was last told;
+        /// nil for a new surface.
+        var appliedImageFileAccess: Bool?
+        /// The local shell has handed this pane to ssh, mosh or tssh, and
+        /// whether one has ever printed here.
+        var hostsRemoteSession = false
+        var hasShownRemoteOutput = false
 
         /// Typing prediction state; see TerminalView+TypingPrediction.swift.
         var typingPredictionMode: ghostty_prediction_mode_e = GHOSTTY_PREDICTION_OFF
@@ -2441,6 +2456,7 @@ extension Ghostty {
             setupASCIIKeyboardObserver()
             setupWritingAssistance()
             setupTypingPrediction()
+            setupImageFileAccess()
             #if targetEnvironment(macCatalyst)
             setupModifierFlagsObserver()
             #endif

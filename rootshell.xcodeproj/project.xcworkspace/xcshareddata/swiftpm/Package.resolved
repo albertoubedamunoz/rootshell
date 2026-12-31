@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/ghosttykit-rootshell.git",
       "state" : {
-        "revision" : "cfb4529f672e9eab4ca2354e547bee9e0f16d7cf",
-        "version" : "0.2.48"
+        "revision" : "26654cea3a5d4285cc7b30403ec5858c6aba2fac",
+        "version" : "0.2.49"
       }
     },
     {
@@ -167,8 +167,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/rootshell-vnc.git",
       "state" : {
-        "revision" : "8981959903cf2cef2083861752bc4745fca507ac",
-        "version" : "0.1.66"
+        "revision" : "c7fc1bb4428fcafca56286eb12d5815a1bc9dbf0",
+        "version" : "0.1.67"
       }
     },
     {
@@ -418,8 +418,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kitknox/trzsz-ssh-rootshell.git",
       "state" : {
-        "revision" : "21d7ec6191273841c77b04cd30a148d0fb729a15",
-        "version" : "0.2.39"
+        "revision" : "69546b7bebba41907dcfe14f2bea02f0ca74a1fa",
+        "version" : "0.2.40"
       }
     },
     {
