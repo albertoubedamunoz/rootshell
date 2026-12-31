@@ -19,6 +19,7 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case palette
     case backgroundEffect
     case tabCloseEffects
+    case paneFocusEffects
     case backgroundEffectSidebar
     case backgroundEffectKeyboard
     case backgroundEffectWindow
@@ -181,6 +182,11 @@ extension SettingsSearchDestination {
             Meta(section: .appearance, title: String(localized: "Tab Close Effects"), systemImage: "sparkles.rectangle.stack",
                  keywords: ["close", "animation", "black hole", "shatter", "glass", "slime", "goo", "drip", "melt",
                             "crt", "tv", "television", "power off", "scanline", "retro"])
+        case .paneFocusEffects:
+            Meta(section: .appearance, title: String(localized: "Pane Focus Effects"), systemImage: "camera.metering.center.weighted",
+                 keywords: ["focus", "split", "pane", "animation", "blur", "lens", "camera", "autofocus", "jelly", "wobble",
+                            "ripple", "water", "foil", "shimmer", "sparkle", "pixie", "smoke", "fog", "glass", "ember", "fire",
+                            "degauss", "crt", "sleep", "doze"])
         case .backgroundEffect:
             Meta(section: .appearance, title: String(localized: "Background Effect"), systemImage: "sparkles",
                  keywords: ["effects", "wallpaper", "visuals", "aurora", "gradient", "theme gradient", "backdrop", "solar graph", "fireflies", "butterflies",
@@ -1159,14 +1165,17 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             // MARK: SSH Transport
             row("force-ipv4", String(localized: "Force IPv4"), in: .sshTransport, icon: "network",
                 keywords: ["ipv4", "ipv6", "network", "dns"]),
-            row("background-session-keepalive", String(localized: "Keep TCP SSH Alive in Background"), in: .sshTransport, icon: "bolt.horizontal",
+            row("background-session-keepalive", String(localized: "Keep SSH Alive in Background"), in: .sshTransport, icon: "bolt.horizontal",
                 keywords: ["background", "battery", "keepalive", "tcp", "ssh", "tssh", "mosh", "connections"],
                 available: isTouch),
             row("typing-prediction", String(localized: "Typing Prediction"), in: .sshTransport, icon: "text.cursor",
                 keywords: ["latency", "lag", "echo", "local echo", "predict", "slow", "typing", "ssh", "tssh",
-                           "herdr", "herdr-core", "tmux", "control mode"]),
-            row("typing-prediction-cutoff", String(localized: "Typing Prediction Latency Cutoff"), in: .sshTransport, icon: "stopwatch",
-                keywords: ["latency", "lag", "echo", "predict", "threshold", "cutoff", "milliseconds", "round trip"]),
+                           "herdr", "herdr-core", "tmux", "rootplex", "rex", "control mode"]),
+            row("typing-prediction-cutoff", String(localized: "Show Predictions"), in: .sshTransport, icon: "stopwatch",
+                keywords: ["latency", "lag", "echo", "predict", "threshold", "cutoff", "milliseconds", "round trip",
+                           "typing prediction"]),
+            row("typing-prediction-underline", String(localized: "Underline on Slow Connections"), in: .sshTransport, icon: "underline",
+                keywords: ["typing prediction", "predict", "underline", "latency", "lag", "echo", "mosh"]),
             row("connection-health", String(localized: "Connection Health Monitoring"), in: .sshTransport, icon: "heart.text.square",
                 keywords: ["probe", "interval", "health", "keepalive", "ssh"]),
             row("probe-interval", String(localized: "Probe Interval"), in: .sshTransport, icon: "timer",
@@ -1422,6 +1431,8 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
         AppearanceModeSettingsView()
     case .tabCloseEffects:
         TabCloseEffectSettingsView()
+    case .paneFocusEffects:
+        PaneFocusEffectSettingsView()
     case .backgroundEffect:
         EffectSettingsView()
     case .backgroundEffectSidebar:

@@ -1,3 +1,4 @@
+import RootshellEffects
 import SwiftUI
 
 /// Deliberate opt-in: being a scalar registry value does not make a setting safe
@@ -278,6 +279,7 @@ enum QuickSettingsCatalog {
                 .requiring { SelectionManager.shared.selectionMode == .custom ? nil : String(localized: "Choose Custom Selection Style first.") },
             entry(Settings.Selection.backgroundHex, .color, set: { SelectionManager.shared.customBackgroundHex = $0 })
                 .requiring { SelectionManager.shared.selectionMode == .custom ? nil : String(localized: "Choose Custom Selection Style first.") },
+            choices(Settings.Shaders.paneFocusEffect, label: { $0.title }),
             choices(Settings.Shaders.animationMode, label: { $0.displayName }, set: { ShaderManager.shared.animationMode = $0 }),
             toggle(Settings.Shaders.themeGradientBackdrop, set: { EffectManager.shared.isBackdropEnabled = $0 }),
             toggle(Settings.Shaders.textAboveEffect, set: { EffectManager.shared.isTextAboveEffectEnabled = $0 }),
@@ -388,7 +390,7 @@ enum QuickSettingsCatalog {
             entry(Settings.Connections.typingPredictionCutoff, .choices {
                 SSHTransportSettingsView
                     .typingPredictionCutoffChoices(including: SettingsStore.shared.get(Settings.Connections.typingPredictionCutoff))
-                    .map { .init(id: String($0), title: String(localized: "\($0) ms"), value: .int($0)) }
+                    .map { .init(id: String($0), title: SSHTransportSettingsView.typingPredictionCutoffLabel($0), value: .int($0)) }
             }).requiring { SettingsStore.shared.get(Settings.Connections.typingPrediction) ? nil : String(localized: "Enable Typing Prediction first.") },
             toggle(Settings.Connections.typingPredictionUnderline),
             toggle(Settings.Connections.publicKeyAuthProbe),
@@ -398,7 +400,9 @@ enum QuickSettingsCatalog {
                 NotificationCenter.default.post(name: .sshHealthMonitoringToggled, object: nil, userInfo: ["enabled": $0])
             }),
             entry(Settings.Connections.healthProbeInterval, .choices {
-                [1, 5, 10, 15, 30, 60].map { .init(id: String($0), title: String(localized: "\($0) seconds"), value: .int($0)) }
+                SSHTransportSettingsView
+                    .probeIntervalChoices(including: SettingsStore.shared.get(Settings.Connections.healthProbeInterval))
+                    .map { .init(id: String($0), title: SSHTransportSettingsView.probeIntervalLabel($0), value: .int($0)) }
             }, set: {
                 SettingsStore.shared.set(Settings.Connections.healthProbeInterval, $0)
                 NotificationCenter.default.post(name: .sshHealthProbeIntervalChanged, object: nil, userInfo: ["interval": $0])
