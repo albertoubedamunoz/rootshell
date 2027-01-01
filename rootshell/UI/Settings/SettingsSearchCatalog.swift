@@ -418,7 +418,7 @@ extension SettingsSearchDestination {
                  keywords: ["multiplexer", "discover sessions", "discovery"])
         case .codingAgents:
             Meta(section: .terminal, title: String(localized: "Coding Agents"), systemImage: "sparkles.rectangle.stack",
-                 keywords: ["agent", "claude code", "codex", "copilot", "cursor", "opencode", "detect", "inbox", "attention", "badge", "privacy"])
+                 keywords: ["agent", "claude code", "codex", "copilot", "cursor", "opencode", "grok", "detect", "inbox", "attention", "badge", "privacy"])
         case .taskDetection:
             Meta(section: .terminal, title: String(localized: "Command Detection"), systemImage: "clock.badge.checkmark",
                  keywords: ["command", "task", "long running", "sudo", "password", "prompt", "build", "test", "pytest",
@@ -882,10 +882,10 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             // MARK: Colors
             row("improve-text-contrast", String(localized: "Improve Text Contrast"), in: .palette, icon: "textformat",
                 keywords: ["contrast", "readability", "legibility", "faint", "dim", "minimum contrast", "accessibility"]),
-            row("palette-generate", String(localized: "Generate Palette"), in: .palette,
-                keywords: ["generate", "256", "ansi"]),
-            row("palette-harmonious", String(localized: "Harmonious Mode"), in: .palette, icon: "circle.lefthalf.filled",
-                keywords: ["harmonious", "harmony"]),
+            row("palette-generate", String(localized: "Match Theme in 256-Color Programs"), in: .palette, icon: "swatchpalette",
+                keywords: ["generate palette", "256", "ansi", "xterm", "standard", "color cube", "hex", "escape code"]),
+            row("palette-harmonious", String(localized: "Light and Dark in 256-Color Programs"), in: .palette, icon: "circle.lefthalf.filled",
+                keywords: ["harmonious mode", "harmony", "light theme"]),
             row("host-tint", String(localized: "Tint by Host"), in: .palette, icon: "paintpalette",
                 keywords: ["host color", "server color", "fingerprint", "per host", "background tint"]),
 
@@ -1113,7 +1113,7 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("agent-project-details", String(localized: "Project & Branch"), in: .codingAgents, icon: "folder.badge.questionmark",
                 keywords: ["project", "folder", "git", "branch", "look up", "details"]),
             row("agent-subscription-usage", String(localized: "Subscription Usage"), in: .codingAgents, icon: "gauge.with.needle",
-                keywords: ["subscription", "usage", "quota", "claude", "gauge"]),
+                keywords: ["subscription", "usage", "quota", "claude", "grok", "gauge"]),
             row("agent-image-previews", String(localized: "Image Previews"), in: .codingAgents, icon: "photo.on.rectangle",
                 keywords: ["image", "picture", "screenshot", "thumbnail", "gallery", "quick look"]),
             row("agent-include-question", String(localized: "Include the Question"), in: .codingAgents, icon: "text.bubble",
